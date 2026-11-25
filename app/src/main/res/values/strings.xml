@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">RewardPe</string>
+    <string name="app_tagline">Your Opinion, Your Rewards</string>
+    <string name="demo_mode_badge">Demo Mode</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_surveys">Surveys</string>
+    <string name="nav_rewards">Rewards</string>
+    <string name="nav_wallet">Wallet</string>
+    <string name="nav_profile">Profile</string>
+    <string name="next_payout_label">Next Payout: ₹%d</string>
+    <string name="view_wallet">View Wallet</string>
+    <string name="start_survey">Start Survey</string>
+    <string name="withdraw_now">Withdraw Now</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+    <string name="offline_banner">You appear to be offline. Some updates will sync when reconnected.</string>
+</resources>

@@ -1,0 +1,339 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "RewardPe user profile, streak, XP, referral code, and daily claim dates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string", "description": "User full display name" },
+        "email": { "type": "string", "description": "Verified account email" },
+        "mobileNumber": { "type": "string", "description": "Optional mobile number" },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL" },
+        "referralCode": { "type": "string", "description": "Unique referral code" },
+        "referredBy": { "type": "string", "description": "Optional referrer code used at signup" },
+        "streakDays": { "type": "integer", "description": "Consecutive daily check-in streak" },
+        "xpPoints": { "type": "integer", "description": "User experience points" },
+        "surveysCompletedCount": { "type": "integer", "description": "Verified completed surveys count" },
+        "lastCheckInDate": { "type": "string", "description": "ISO yyyy-MM-dd date of last check-in" },
+        "lastSpinDate": { "type": "string", "description": "ISO yyyy-MM-dd date of last spin wheel" },
+        "lastScratchDate": { "type": "string", "description": "ISO yyyy-MM-dd date of last scratch card" },
+        "fcmEnabled": { "type": "boolean", "description": "Notification preference flag" },
+        "suspended": { "type": "boolean", "description": "Account suspension status" },
+        "profileCompleted": { "type": "boolean", "description": "Whether initial profile setup finished" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "email",
+        "referralCode",
+        "streakDays",
+        "xpPoints",
+        "surveysCompletedCount",
+        "suspended",
+        "profileCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "User coin balance, pending coins, lifetime earned and redeemed totals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "availableCoins": { "type": "integer", "description": "Withdrawable coins" },
+        "pendingCoins": { "type": "integer", "description": "Coins pending provider/admin verification" },
+        "totalEarned": { "type": "integer", "description": "Lifetime verified earned coins" },
+        "totalRedeemed": { "type": "integer", "description": "Lifetime redeemed coins" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "availableCoins",
+        "pendingCoins",
+        "totalEarned",
+        "totalRedeemed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable ledger record for coin credits and withdrawal debits.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["survey", "daily_checkin", "spin_wheel", "scratch_card", "referral", "withdrawal", "admin_adjustment"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "rejected"]
+        },
+        "coins": { "type": "integer" },
+        "inrEquivalent": { "type": "number" },
+        "referenceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "type", "status", "coins", "inrEquivalent", "createdAt", "updatedAt"]
+    },
+    "Survey": {
+      "title": "Survey",
+      "description": "Survey catalog entry managed by admins or synced from providers.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "providerName": { "type": "string" },
+        "providerType": {
+          "type": "string",
+          "enum": ["BitLabs", "CPX Research", "TheoremReach", "Offerwall", "RewardPe Demo", "Direct"]
+        },
+        "rewardCoins": { "type": "integer" },
+        "estimatedMinutes": { "type": "integer" },
+        "rating": { "type": "number" },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+        "category": { "type": "string" },
+        "surveyUrl": { "type": "string" },
+        "matchScore": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "demoSurvey": { "type": "boolean" },
+        "questionsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "description",
+        "providerName",
+        "providerType",
+        "rewardCoins",
+        "estimatedMinutes",
+        "difficulty",
+        "category",
+        "active",
+        "demoSurvey",
+        "questionsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SurveyCompletion": {
+      "title": "SurveyCompletion",
+      "description": "Tracks user survey submissions and verification status, preventing duplicate rewards.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "surveyId": { "type": "string" },
+        "surveyTitle": { "type": "string" },
+        "providerName": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "completed", "rejected"] },
+        "demoSubmission": { "type": "boolean" },
+        "verificationNote": { "type": "string" },
+        "answersSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "surveyId",
+        "surveyTitle",
+        "providerName",
+        "rewardCoins",
+        "status",
+        "demoSubmission",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "User payout request (UPI or gift cards) subject to admin verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "method": {
+          "type": "string",
+          "enum": ["UPI", "Google Play", "Amazon", "Flipkart", "PhonePe", "Gift Card"]
+        },
+        "destination": { "type": "string" },
+        "coinsAmount": { "type": "integer" },
+        "inrAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "processing", "completed", "rejected"] },
+        "transactionRef": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "demoMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "method",
+        "destination",
+        "coinsAmount",
+        "inrAmount",
+        "status",
+        "demoMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Tracks friend invitations and verified referral bonus payouts.",
+      "type": "object",
+      "properties": {
+        "referrerId": { "type": "string" },
+        "referredUserId": { "type": "string" },
+        "referredName": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "qualified", "rewarded"] },
+        "rewardCoins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referrerId",
+        "referredUserId",
+        "referredName",
+        "referralCode",
+        "status",
+        "rewardCoins",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Public non-PII lookup index mapping referral code to referrer UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "code": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "code", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app and FCM notification log for user or global announcements.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["survey", "coins", "withdrawal", "daily", "referral", "announcement"]
+        },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "category", "read", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global coin conversion rates, withdrawal minimums, and bonus caps.",
+      "type": "object",
+      "properties": {
+        "coinsPerInr": { "type": "integer" },
+        "minWithdrawalInr": { "type": "integer" },
+        "dailyCheckInCoins": { "type": "integer" },
+        "streakBonusCoins": { "type": "integer" },
+        "spinMaxCoins": { "type": "integer" },
+        "scratchMaxCoins": { "type": "integer" },
+        "referralBonusCoins": { "type": "integer" },
+        "bannerTitle": { "type": "string" },
+        "bannerSubtitle": { "type": "string" },
+        "demoModeEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "coinsPerInr",
+        "minWithdrawalInr",
+        "dailyCheckInCoins",
+        "streakBonusCoins",
+        "spinMaxCoins",
+        "scratchMaxCoins",
+        "referralBonusCoins",
+        "bannerTitle",
+        "bannerSubtitle",
+        "demoModeEnabled",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin accounts with role metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["super_admin", "moderator"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "role", "active", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles keyed by Firebase Auth UID"
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User coin wallets keyed by Firebase Auth UID"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Coin transactions scoped by userId"
+    },
+    "/surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/Survey" },
+      "description": "Survey catalog items"
+    },
+    "/survey_completions/{completionId}": {
+      "schema": { "$ref": "#/entities/SurveyCompletion" },
+      "description": "Survey completion verification records keyed by uid_surveyId"
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "Withdrawal payout requests"
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Referral tracking records"
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Non-PII referral code lookup index"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User and broadcast notifications"
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global app configuration settings"
+    },
+    "/admin_users/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Role-based admin user registry"
+    }
+  }
+}

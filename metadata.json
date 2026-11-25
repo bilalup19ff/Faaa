@@ -1,0 +1,6 @@
+{
+  "name": "RewardPe",
+  "description": "RewardPe is a modern Survey & Earn Rewards Android app featuring surveys, daily rewards, referral tracking, coin wallet, payout requests, and an admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
