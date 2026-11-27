@@ -58,8 +58,17 @@ fun Throwable.toFriendlyMessage(fallback: String = "Operation failed. Please try
         .firstOrNull()
     val raw = firestoreError?.message ?: message ?: return fallback
     return when {
-        raw.contains("PERMISSION_DENIED", ignoreCase = true) ->
-            "Permission denied. Please sign in again or contact support."
+        firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+            raw.contains("PERMISSION_DENIED", ignoreCase = true) -> {
+            if (FirebaseAuth.getInstance().currentUser == null) {
+                "Session expired. Please sign in with Google again."
+            } else {
+                "$fallback — Please tap Retry Sync or re-sign in if it persists."
+            }
+        }
+        firestoreError?.code == FirebaseFirestoreException.Code.NOT_FOUND ||
+            raw.contains("NOT_FOUND", ignoreCase = true) ->
+            "Initializing your account data. Please tap Retry or try again in a second."
         raw.contains("UNAVAILABLE", ignoreCase = true) ->
             "Network unavailable. Check your internet connection."
         raw.contains("Quota exceeded", ignoreCase = true) ->

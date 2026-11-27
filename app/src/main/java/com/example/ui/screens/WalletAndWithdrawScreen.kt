@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,16 +22,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,10 +56,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.model.AppSettings
 import com.example.data.model.CoinTransaction
 import com.example.data.model.Wallet
@@ -88,6 +90,8 @@ fun WalletAndWithdrawScreen(
     withdrawals: List<WithdrawalRequest>,
     defaultEmail: String,
     isMutating: Boolean,
+    isAdmin: Boolean = false,
+    onOpenAdminPayouts: () -> Unit = {},
     onRequestWithdrawal: (WithdrawalMethod, String, Double) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Withdraw, 1 = Transactions, 2 = Payouts
@@ -97,14 +101,22 @@ fun WalletAndWithdrawScreen(
             if (selectedMethod == WithdrawalMethod.UPI || selectedMethod == WithdrawalMethod.PHONEPE) "" else defaultEmail
         )
     }
-    val minInr = settings.minWithdrawalInr.coerceAtLeast(50L).toInt()
-    val presetAmounts = remember(minInr) { listOf(minInr, 100, 250, 500).distinct().sorted() }
+    val minInr = settings.minWithdrawalInr.coerceIn(10L, 1000L).toInt()
+    val presetAmounts = remember(minInr) {
+        listOf(minInr, 10, 25, 50, 100, 250, 500, 1000)
+            .filter { it in minInr..1000 }
+            .distinct()
+            .sorted()
+    }
     var selectedAmountInr by remember(presetAmounts) { mutableIntStateOf(presetAmounts.first()) }
+    var customAmountText by remember(presetAmounts) { mutableStateOf(presetAmounts.first().toString()) }
 
+    val parsedAmountInr = customAmountText.toIntOrNull() ?: selectedAmountInr
+    val isAmountInValidRange = parsedAmountInr in minInr..1000
     val coinsPerInr = settings.coinsPerInr.coerceAtLeast(1L)
     val inrBalance = wallet.availableCoins.toDouble() / coinsPerInr.toDouble()
     val progress = (inrBalance / minInr.toDouble()).toFloat().coerceIn(0f, 1f)
-    val coinsRequired = selectedAmountInr.toLong() * coinsPerInr
+    val coinsRequired = parsedAmountInr.toLong() * coinsPerInr
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -266,12 +278,29 @@ fun WalletAndWithdrawScreen(
                                             )
                                         ) {
                                             Column(modifier = Modifier.padding(12.dp)) {
-                                                Icon(
-                                                    imageVector = iconForMethod(method),
-                                                    contentDescription = null,
-                                                    tint = if (isSelected) RewardPePrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.Top
+                                                ) {
+                                                    Image(
+                                                        painter = painterResource(id = drawableForMethod(method)),
+                                                        contentDescription = method.displayName,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                    )
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.CheckCircle,
+                                                            contentDescription = "Selected",
+                                                            tint = RewardPePrimary,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.height(10.dp))
                                                 Text(
                                                     text = method.displayName,
                                                     style = MaterialTheme.typography.labelLarge,
@@ -301,17 +330,41 @@ fun WalletAndWithdrawScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "Select Amount (Min ₹$minInr)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = drawableForMethod(selectedMethod)),
+                                        contentDescription = selectedMethod.displayName,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Column {
+                                        Text(
+                                            text = selectedMethod.displayName,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = RewardPePrimary
+                                        )
+                                        Text(
+                                            text = "Select Amount (₹$minInr – ₹1,000)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(presetAmounts) { amount ->
                                         FilterChip(
-                                            selected = selectedAmountInr == amount,
-                                            onClick = { selectedAmountInr = amount },
+                                            selected = parsedAmountInr == amount,
+                                            onClick = {
+                                                selectedAmountInr = amount
+                                                customAmountText = amount.toString()
+                                            },
                                             label = { Text("₹$amount") },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = RewardPePrimary,
@@ -320,6 +373,30 @@ fun WalletAndWithdrawScreen(
                                         )
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = customAmountText,
+                                    onValueChange = { input ->
+                                        val digits = input.filter(Char::isDigit).take(4)
+                                        customAmountText = digits
+                                        digits.toIntOrNull()?.let { selectedAmountInr = it }
+                                    },
+                                    label = { Text("Custom Amount in ₹ ($minInr – 1000)") },
+                                    prefix = { Text("₹ ") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    isError = customAmountText.isNotEmpty() && !isAmountInValidRange,
+                                    supportingText = {
+                                        if (customAmountText.isNotEmpty() && !isAmountInValidRange) {
+                                            Text("Enter an amount between ₹$minInr and ₹1,000")
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("withdraw_amount_input")
+                                )
 
                                 Spacer(modifier = Modifier.height(12.dp))
                                 OutlinedTextField(
@@ -354,10 +431,11 @@ fun WalletAndWithdrawScreen(
                                         onRequestWithdrawal(
                                             selectedMethod,
                                             destinationInput,
-                                            selectedAmountInr.toDouble()
+                                            parsedAmountInr.toDouble()
                                         )
                                     },
                                     enabled = !isMutating &&
+                                        isAmountInValidRange &&
                                         wallet.availableCoins >= coinsRequired &&
                                         destinationInput.trim().length >= 3,
                                     modifier = Modifier
@@ -371,10 +449,10 @@ fun WalletAndWithdrawScreen(
                                         CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                                     } else {
                                         Text(
-                                            text = if (wallet.availableCoins >= coinsRequired) {
-                                                "Confirm ₹$selectedAmountInr Withdrawal"
-                                            } else {
-                                                "Need ${coinsRequired - wallet.availableCoins} More Coins"
+                                            text = when {
+                                                !isAmountInValidRange -> "Enter Amount ₹$minInr – ₹1,000"
+                                                wallet.availableCoins >= coinsRequired -> "Confirm ₹$parsedAmountInr Withdrawal"
+                                                else -> "Need ${coinsRequired - wallet.availableCoins} More Coins"
                                             },
                                             fontWeight = FontWeight.Bold
                                         )
@@ -405,12 +483,16 @@ fun WalletAndWithdrawScreen(
                         item {
                             EmptyStateView(
                                 title = "No payout requests yet",
-                                subtitle = "Reach ₹$minInr in available balance and request a withdrawal to track it here."
+                                subtitle = "Reach ₹$minInr in available balance and request a withdrawal (₹$minInr–₹1,000) to track it here."
                             )
                         }
                     } else {
                         items(withdrawals, key = { it.id }) { wd ->
-                            WithdrawalHistoryCard(wd)
+                            WithdrawalHistoryCard(
+                                wd = wd,
+                                isAdmin = isAdmin,
+                                onOpenAdminPayouts = onOpenAdminPayouts
+                            )
                         }
                     }
                 }
@@ -503,9 +585,14 @@ private fun TransactionItemCard(tx: CoinTransaction, coinsPerInr: Long) {
 }
 
 @Composable
-private fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
+private fun WithdrawalHistoryCard(
+    wd: WithdrawalRequest,
+    isAdmin: Boolean = false,
+    onOpenAdminPayouts: () -> Unit = {}
+) {
     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US) }
     val dateStr = wd.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Pending sync"
+    val isPending = wd.status == "pending" || wd.status == "processing"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -518,7 +605,16 @@ private fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val parsedMethod = WithdrawalMethod.fromWire(wd.method)
+                    Image(
+                        painter = painterResource(id = drawableForMethod(parsedMethod)),
+                        contentDescription = parsedMethod.displayName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
                     Text(
                         text = "${wd.method} • ₹${wd.inrAmount.toInt()}",
                         style = MaterialTheme.typography.titleMedium,
@@ -541,15 +637,28 @@ private fun WithdrawalHistoryCard(wd: WithdrawalRequest) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(dateStr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            if (isPending && isAdmin) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onOpenAdminPayouts,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = RewardPePrimary)
+                ) {
+                    Text("Pay & Complete in Admin Panel", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
 
-private fun iconForMethod(method: WithdrawalMethod): ImageVector = when (method) {
-    WithdrawalMethod.UPI -> Icons.Filled.AccountBalance
-    WithdrawalMethod.GOOGLE_PLAY -> Icons.Filled.CardGiftcard
-    WithdrawalMethod.AMAZON -> Icons.Filled.ShoppingBag
-    WithdrawalMethod.FLIPKART -> Icons.Filled.ShoppingBag
-    WithdrawalMethod.PHONEPE -> Icons.Filled.Smartphone
-    WithdrawalMethod.GIFT_CARD -> Icons.Filled.Payments
+@DrawableRes
+private fun drawableForMethod(method: WithdrawalMethod): Int = when (method) {
+    WithdrawalMethod.UPI -> R.drawable.ic_pay_upi
+    WithdrawalMethod.GOOGLE_PLAY -> R.drawable.ic_pay_google_play
+    WithdrawalMethod.AMAZON -> R.drawable.ic_pay_amazon
+    WithdrawalMethod.FLIPKART -> R.drawable.ic_pay_flipkart
+    WithdrawalMethod.PHONEPE -> R.drawable.ic_pay_phonepe
+    WithdrawalMethod.GIFT_CARD -> R.drawable.ic_pay_gift_card
 }

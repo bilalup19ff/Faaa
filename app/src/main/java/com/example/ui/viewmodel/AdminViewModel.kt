@@ -4,12 +4,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.toFriendlyMessage
+import com.example.data.model.AdminUserRecord
 import com.example.data.model.AppSettings
 import com.example.data.model.ReferralRecord
 import com.example.data.model.SurveyCompletion
 import com.example.data.model.SurveyItem
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.Wallet
 import com.example.data.model.WithdrawalRequest
 import com.example.data.repository.AdminRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -42,6 +44,12 @@ class AdminViewModel(
 
     val referralsState: StateFlow<UiState<List<ReferralRecord>>> =
         adminRepository.observeAllReferrals().toUiState("Failed to load referrals")
+
+    val walletsState: StateFlow<UiState<List<Wallet>>> =
+        adminRepository.observeAllWallets().toUiState("Failed to load wallets")
+
+    val adminUsersState: StateFlow<UiState<List<AdminUserRecord>>> =
+        adminRepository.observeAllAdminUsers().toUiState("Failed to load admin list")
 
     private val _totalDistributedCoins = MutableStateFlow(0L)
     val totalDistributedCoins: StateFlow<Long> = _totalDistributedCoins.asStateFlow()
@@ -92,6 +100,52 @@ class AdminViewModel(
                 _adminMessage.value = if (!user.suspended) "Suspended ${user.fullName}" else "Restored ${user.fullName}"
             }.onFailure { err ->
                 _adminMessage.value = err.toFriendlyMessage("Failed to update user")
+            }
+        }
+    }
+
+    fun adjustUserCoins(user: UserProfile, deltaCoins: Long, reason: String, coinsPerInr: Long) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = adminRepository.adjustUserCoins(user.userId, deltaCoins, reason, coinsPerInr)
+            _isBusy.value = false
+            res.onSuccess {
+                refreshDistributedCoins()
+                val verb = if (deltaCoins > 0) "Credited +$deltaCoins" else "Deducted ${-deltaCoins}"
+                _adminMessage.value = "$verb coins for ${user.fullName}"
+            }.onFailure { err ->
+                _adminMessage.value = err.toFriendlyMessage("Failed to adjust coins")
+            }
+        }
+    }
+
+    fun toggleUserAdmin(user: UserProfile, makeAdmin: Boolean, role: String = "super_admin") {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = adminRepository.setUserAdminRole(user, makeAdmin, role)
+            _isBusy.value = false
+            res.onSuccess {
+                _adminMessage.value = if (makeAdmin) {
+                    val label = if (role == "moderator") "Moderator" else "Super Admin"
+                    "${user.fullName} granted $label access"
+                } else {
+                    "Admin access revoked for ${user.fullName}"
+                }
+            }.onFailure { err ->
+                _adminMessage.value = err.toFriendlyMessage("Failed to update admin role")
+            }
+        }
+    }
+
+    fun verifyCloudHealth() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = adminRepository.verifyCloudHealth()
+            _isBusy.value = false
+            res.onSuccess { summary ->
+                _adminMessage.value = summary
+            }.onFailure { err ->
+                _adminMessage.value = err.toFriendlyMessage("Cloud health check failed")
             }
         }
     }

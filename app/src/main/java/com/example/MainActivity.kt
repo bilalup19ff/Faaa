@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,9 +24,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +49,9 @@ import com.example.data.model.Wallet
 import com.example.data.network.ConnectivityObserver
 import com.example.data.preferences.ThemePreferences
 import com.example.data.repository.AdminRepository
+import com.example.data.repository.DemoSurveyCatalog
+import com.example.data.repository.MiniGameInfo
+import com.example.data.repository.PlayStoreGameInfo
 import com.example.data.repository.RewardPeRepository
 import com.example.ui.components.ConfettiCelebrationDialog
 import com.example.ui.components.MainTab
@@ -58,12 +64,17 @@ import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.InteractiveSurveyDialog
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.PlayGameDialog
+import com.example.ui.screens.PlayStoreGameDialog
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RewardsAndReferralScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.SurveysScreen
 import com.example.ui.screens.UserProfileSetupScreen
 import com.example.ui.screens.WalletAndWithdrawScreen
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.ui.theme.RewardPeTheme
 import com.example.ui.viewmodel.AdminViewModel
 import com.example.ui.viewmodel.RewardPeViewModel
@@ -198,6 +209,7 @@ private fun AuthenticatedRewardPeShell(
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val isBootstrapping by viewModel.isBootstrapping.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val bootstrapError by viewModel.bootstrapError.collectAsStateWithLifecycle()
     val celebration by viewModel.celebration.collectAsStateWithLifecycle()
@@ -208,15 +220,39 @@ private fun AuthenticatedRewardPeShell(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var showNotifications by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
-    var activeSurvey by remember { mutableStateOf<SurveyItem?>(null) }
+    var adminInitialTab by remember { mutableIntStateOf(0) }
+    var activeSurveyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeGameId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activePlayStoreGameId by rememberSaveable { mutableStateOf<String?>(null) }
+    var dialogErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    val activeSurvey = remember(activeSurveyId, filteredSurveys) {
+        activeSurveyId?.let { id ->
+            filteredSurveys.firstOrNull { it.id == id }
+                ?: DemoSurveyCatalog.demoSurveys.firstOrNull { it.id == id }
+        }
+    }
+    val activeGame = remember(activeGameId) {
+        activeGameId?.let { id -> DemoSurveyCatalog.miniGames.firstOrNull { it.id == id } }
+    }
+    val activePlayStoreGame = remember(activePlayStoreGameId) {
+        activePlayStoreGameId?.let { id -> DemoSurveyCatalog.playStoreGames.firstOrNull { it.id == id } }
+    }
+    val hasOpenTaskDialog = activeSurvey != null || activeGame != null || activePlayStoreGame != null
 
     LaunchedEffect(actionMessage) {
         val msg = actionMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        if (hasOpenTaskDialog) {
+            dialogErrorMessage = msg
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        } else {
+            snackbarHostState.showSnackbar(msg)
+        }
         viewModel.clearMessage()
     }
 
@@ -233,15 +269,64 @@ private fun AuthenticatedRewardPeShell(
     val referrals = (referralsState as? UiState.Success)?.data.orEmpty()
     val notifications = (notificationsState as? UiState.Success)?.data.orEmpty()
     val unreadNotifCount = notifications.count { !it.read && it.userId != "all" }
+    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val playedGamesToday = remember(transactions, todayKey) {
+        transactions
+            .filter { it.type == "game_reward" && (it.referenceId ?: "").endsWith("_$todayKey") }
+            .mapNotNull { it.referenceId?.removeSuffix("_$todayKey") }
+            .toSet()
+    }
 
-    if (profileState is UiState.Loading) {
+    if (profileState is UiState.Loading || (userProfile == null && isBootstrapping)) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                CircularProgressIndicator()
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 12.dp))
+                Text(
+                    text = "Setting up your RewardPe wallet...",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                )
+            }
         }
         return
     }
 
-    if (userProfile != null && userProfile.suspended) {
+    if (profileState is UiState.Error || userProfile == null) {
+        val errorText = bootstrapError
+            ?: (profileState as? UiState.Error)?.message
+            ?: "We could not sync your account profile right now."
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Text(
+                    text = "Syncing Your Account",
+                    style = androidx.compose.material3.MaterialTheme.typography.headlineSmall
+                )
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 8.dp))
+                Text(
+                    text = errorText,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                )
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 16.dp))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.material3.Button(onClick = { viewModel.bootstrapSession() }) {
+                        Text("Retry Sync")
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = onSignOut) {
+                        Text("Sign Out")
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    if (userProfile.suspended) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Account Suspended", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
@@ -252,7 +337,7 @@ private fun AuthenticatedRewardPeShell(
         return
     }
 
-    if (userProfile != null && !userProfile.profileCompleted) {
+    if (!userProfile.profileCompleted) {
         UserProfileSetupScreen(
             initialName = userProfile.fullName,
             email = userProfile.email,
@@ -279,7 +364,11 @@ private fun AuthenticatedRewardPeShell(
         AdminDashboardScreen(
             adminViewModel = adminViewModel,
             currentSettings = appSettings,
-            onBack = { showAdminDashboard = false }
+            initialTab = adminInitialTab,
+            onBack = {
+                showAdminDashboard = false
+                adminInitialTab = 0
+            }
         )
         return
     }
@@ -322,6 +411,26 @@ private fun AuthenticatedRewardPeShell(
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     OfflineBanner(isOnline = isOnline)
+                    (walletState as? UiState.Error)?.let { walletErr ->
+                        androidx.compose.material3.Surface(
+                            color = androidx.compose.ui.graphics.Color(0xFFDC2626).copy(alpha = 0.12f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Wallet sync error: ${walletErr.message}",
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                                    color = androidx.compose.ui.graphics.Color(0xFFDC2626),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                androidx.compose.material3.TextButton(onClick = { viewModel.bootstrapSession() }) {
+                                    Text("Retry Sync")
+                                }
+                            }
+                        }
+                    }
                     Box(modifier = Modifier.weight(1f)) {
                         when (currentTab) {
                             MainTab.HOME -> HomeDashboardScreen(
@@ -330,15 +439,35 @@ private fun AuthenticatedRewardPeShell(
                                 settings = appSettings,
                                 surveys = filteredSurveys,
                                 completions = completions,
+                                playedGamesToday = playedGamesToday,
                                 unreadNotificationCount = unreadNotifCount,
+                                isAdmin = isAdmin,
                                 selectedFilter = surveyFilter,
                                 selectedProvider = selectedProvider,
                                 isRefreshing = isRefreshing,
                                 isLoadingSurveys = rawSurveysState is UiState.Loading,
+                                isClaimingDailyBonus = isMutating,
                                 onRefresh = { viewModel.triggerRefresh() },
                                 onSelectFilter = { viewModel.setSurveyFilter(it) },
                                 onSelectProvider = { viewModel.setProviderFilter(it) },
-                                onStartSurvey = { activeSurvey = it },
+                                onStartSurvey = {
+                                    dialogErrorMessage = null
+                                    activeSurveyId = it.id
+                                },
+                                onPlayGame = {
+                                    dialogErrorMessage = null
+                                    activeGameId = it.id
+                                },
+                                onPlayStoreGame = {
+                                    dialogErrorMessage = null
+                                    activePlayStoreGameId = it.id
+                                },
+                                onClaimDailyCheckIn = { viewModel.claimDailyCheckIn() },
+                                onOpenGames = { currentTab = MainTab.REWARDS },
+                                onOpenAdminPanel = {
+                                    adminInitialTab = 0
+                                    showAdminDashboard = true
+                                },
                                 onOpenNotifications = { showNotifications = true },
                                 onOpenWallet = { currentTab = MainTab.WALLET },
                                 onOpenProfile = { currentTab = MainTab.PROFILE },
@@ -349,22 +478,36 @@ private fun AuthenticatedRewardPeShell(
                                 surveys = filteredSurveys,
                                 completions = completions,
                                 coinsPerInr = appSettings.coinsPerInr,
+                                bannerTitle = appSettings.bannerTitle,
+                                bannerSubtitle = appSettings.bannerSubtitle,
                                 searchQuery = surveySearchQuery,
                                 selectedFilter = surveyFilter,
                                 isLoading = rawSurveysState is UiState.Loading,
                                 onSearchChange = { viewModel.setSurveySearchQuery(it) },
                                 onFilterChange = { viewModel.setSurveyFilter(it) },
-                                onStartSurvey = { activeSurvey = it }
+                                onStartSurvey = {
+                                    dialogErrorMessage = null
+                                    activeSurveyId = it.id
+                                }
                             )
 
                             MainTab.REWARDS -> RewardsAndReferralScreen(
                                 userProfile = userProfile,
                                 settings = appSettings,
                                 referrals = referrals,
+                                playedGamesToday = playedGamesToday,
                                 isMutating = isMutating,
                                 onClaimCheckIn = { viewModel.claimDailyCheckIn() },
                                 onClaimSpin = { coins -> viewModel.claimSpinWheel(coins) },
                                 onClaimScratch = { coins -> viewModel.claimScratchCard(coins) },
+                                onPlayGame = {
+                                    dialogErrorMessage = null
+                                    activeGameId = it.id
+                                },
+                                onPlayStoreGame = {
+                                    dialogErrorMessage = null
+                                    activePlayStoreGameId = it.id
+                                },
                                 onShowMessage = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 }
@@ -375,8 +518,13 @@ private fun AuthenticatedRewardPeShell(
                                 settings = appSettings,
                                 transactions = transactions,
                                 withdrawals = withdrawals,
-                                defaultEmail = userProfile?.email.orEmpty(),
+                                defaultEmail = userProfile.email,
                                 isMutating = isMutating,
+                                isAdmin = isAdmin,
+                                onOpenAdminPayouts = {
+                                    adminInitialTab = 4
+                                    showAdminDashboard = true
+                                },
                                 onRequestWithdrawal = { method, dest, amount ->
                                     viewModel.requestWithdrawal(method, dest, amount)
                                 }
@@ -392,7 +540,10 @@ private fun AuthenticatedRewardPeShell(
                                     viewModel.updateProfile(name, mobile, fcm)
                                 },
                                 onOpenNotifications = { showNotifications = true },
-                                onOpenAdminPanel = { showAdminDashboard = true },
+                                onOpenAdminPanel = {
+                                    adminInitialTab = 0
+                                    showAdminDashboard = true
+                                },
                                 onSignOut = onSignOut
                             )
                         }
@@ -406,10 +557,58 @@ private fun AuthenticatedRewardPeShell(
         InteractiveSurveyDialog(
             survey = survey,
             isSubmitting = isMutating,
-            onDismiss = { activeSurvey = null },
+            submitError = dialogErrorMessage,
+            onDismiss = {
+                dialogErrorMessage = null
+                activeSurveyId = null
+            },
             onSubmitAnswers = { summary ->
+                dialogErrorMessage = null
                 viewModel.submitSurvey(survey, summary) {
-                    activeSurvey = null
+                    dialogErrorMessage = null
+                    activeSurveyId = null
+                }
+            }
+        )
+    }
+
+    activeGame?.let { game ->
+        PlayGameDialog(
+            game = game,
+            settings = appSettings,
+            alreadyClaimedToday = game.id in playedGamesToday,
+            isSubmitting = isMutating,
+            submitError = dialogErrorMessage,
+            onDismiss = {
+                dialogErrorMessage = null
+                activeGameId = null
+            },
+            onClaimCoins = { wonCoins ->
+                dialogErrorMessage = null
+                viewModel.claimGameReward(game.id, game.title, wonCoins) {
+                    dialogErrorMessage = null
+                    activeGameId = null
+                }
+            }
+        )
+    }
+
+    activePlayStoreGame?.let { psGame ->
+        PlayStoreGameDialog(
+            game = psGame,
+            settings = appSettings,
+            alreadyClaimedToday = psGame.trackingKey in playedGamesToday,
+            isSubmitting = isMutating,
+            submitError = dialogErrorMessage,
+            onDismiss = {
+                dialogErrorMessage = null
+                activePlayStoreGameId = null
+            },
+            onClaimCoins = { wonCoins ->
+                dialogErrorMessage = null
+                viewModel.claimGameReward(psGame.trackingKey, psGame.title, wonCoins) {
+                    dialogErrorMessage = null
+                    activePlayStoreGameId = null
                 }
             }
         )

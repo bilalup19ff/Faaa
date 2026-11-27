@@ -25,7 +25,10 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email == 'badmashjihabadmash@gmail.com' && request.auth.token.email_verified == true) ||
+        ('email' in request.auth.token &&
+         request.auth.token.email == 'badmashjihabadmash@gmail.com' &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true) ||
         exists(/databases/$(database)/documents/admin_users/$(request.auth.uid))
       );
     }
@@ -38,17 +41,17 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
              data.email is string && data.email.size() <= 120 &&
-             (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 20)) &&
-             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('mobileNumber' in data) || data.mobileNumber == null || (data.mobileNumber is string && data.mobileNumber.size() <= 20)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
              data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 20 &&
-             (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 20)) &&
+             (!('referredBy' in data) || data.referredBy == null || (data.referredBy is string && data.referredBy.size() <= 20)) &&
              data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 36500 &&
              data.xpPoints is int && data.xpPoints >= 0 && data.xpPoints <= 10000000 &&
              data.surveysCompletedCount is int && data.surveysCompletedCount >= 0 && data.surveysCompletedCount <= 100000 &&
-             (!('lastCheckInDate' in data) || (data.lastCheckInDate is string && data.lastCheckInDate.size() <= 20)) &&
-             (!('lastSpinDate' in data) || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20)) &&
-             (!('lastScratchDate' in data) || (data.lastScratchDate is string && data.lastScratchDate.size() <= 20)) &&
-             (!('fcmEnabled' in data) || data.fcmEnabled is bool) &&
+             (!('lastCheckInDate' in data) || data.lastCheckInDate == null || (data.lastCheckInDate is string && data.lastCheckInDate.size() <= 20)) &&
+             (!('lastSpinDate' in data) || data.lastSpinDate == null || (data.lastSpinDate is string && data.lastSpinDate.size() <= 20)) &&
+             (!('lastScratchDate' in data) || data.lastScratchDate == null || (data.lastScratchDate is string && data.lastScratchDate.size() <= 20)) &&
+             (!('fcmEnabled' in data) || data.fcmEnabled == null || data.fcmEnabled is bool) &&
              data.suspended is bool &&
              data.profileCompleted is bool &&
              isValidTimestamp(data.createdAt) &&
@@ -69,7 +72,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
-             data.type in ['survey', 'daily_checkin', 'spin_wheel', 'scratch_card', 'referral', 'withdrawal', 'admin_adjustment'] &&
+             data.type in ['survey', 'daily_checkin', 'spin_wheel', 'scratch_card', 'game_reward', 'referral', 'withdrawal', 'admin_adjustment'] &&
              data.status in ['pending', 'completed', 'rejected'] &&
              data.coins is int && data.coins >= -1000000 && data.coins <= 1000000 &&
              data.inrEquivalent is number && data.inrEquivalent >= -100000 && data.inrEquivalent <= 100000 &&
@@ -177,6 +180,10 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function existingIntOrZero(field) {
+      return (field in existing() && existing()[field] is int) ? existing()[field] : 0;
+    }
+
     // --- COLLECTION RULES ---
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -196,27 +203,28 @@ service cloud.firestore {
       allow update: if isValidId(userId) &&
                        isSignedIn() &&
                        isValidUser(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
+                       ((!('userId' in existing()) && incoming().userId == request.auth.uid) || incoming().userId == existing().userId) &&
+                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                        (
                          isAdmin() ||
                          (
                            isOwner(userId) &&
-                           existing().suspended == false &&
-                           incoming().suspended == existing().suspended &&
-                           incoming().referralCode == existing().referralCode &&
-                           incoming().surveysCompletedCount == existing().surveysCompletedCount &&
-                           incoming().xpPoints >= existing().xpPoints &&
-                           incoming().xpPoints <= existing().xpPoints + 250 &&
-                           incoming().streakDays >= existing().streakDays &&
-                           incoming().streakDays <= existing().streakDays + 1 &&
+                           (!('suspended' in existing()) || existing().suspended == false) &&
+                           incoming().suspended == false &&
+                           (!('referralCode' in existing()) || incoming().referralCode == existing().referralCode) &&
+                           incoming().surveysCompletedCount >= existingIntOrZero('surveysCompletedCount') &&
+                           incoming().surveysCompletedCount <= existingIntOrZero('surveysCompletedCount') + 1 &&
+                           incoming().xpPoints >= existingIntOrZero('xpPoints') &&
+                           incoming().xpPoints <= existingIntOrZero('xpPoints') + 250 &&
+                           incoming().streakDays >= existingIntOrZero('streakDays') &&
+                           incoming().streakDays <= existingIntOrZero('streakDays') + 1 &&
                            (
                              (
                                !('referredBy' in existing()) &&
-                               incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobileNumber', 'photoUrl', 'referredBy', 'profileCompleted', 'fcmEnabled', 'updatedAt'])
+                               incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'fullName', 'mobileNumber', 'photoUrl', 'referralCode', 'referredBy', 'profileCompleted', 'fcmEnabled', 'streakDays', 'xpPoints', 'surveysCompletedCount', 'suspended', 'createdAt', 'updatedAt'])
                              ) ||
                              (
-                               incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobileNumber', 'photoUrl', 'profileCompleted', 'fcmEnabled', 'streakDays', 'xpPoints', 'lastCheckInDate', 'lastSpinDate', 'lastScratchDate', 'updatedAt'])
+                               incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'fullName', 'mobileNumber', 'photoUrl', 'referralCode', 'profileCompleted', 'fcmEnabled', 'streakDays', 'xpPoints', 'surveysCompletedCount', 'lastCheckInDate', 'lastSpinDate', 'lastScratchDate', 'suspended', 'createdAt', 'updatedAt'])
                              )
                            )
                          )
@@ -243,8 +251,8 @@ service cloud.firestore {
       allow update: if isValidId(userId) &&
                        isSignedIn() &&
                        isValidWallet(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
+                       ((!('userId' in existing()) && incoming().userId == request.auth.uid) || incoming().userId == existing().userId) &&
+                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                        (
                          isAdmin() ||
                          (
@@ -252,20 +260,28 @@ service cloud.firestore {
                            (
                              (
                                incoming().diff(existing()).affectedKeys().hasOnly(['availableCoins', 'totalEarned', 'updatedAt']) &&
-                               incoming().availableCoins > existing().availableCoins &&
-                               incoming().availableCoins <= existing().availableCoins + 250 &&
-                               (incoming().availableCoins - existing().availableCoins) == (incoming().totalEarned - existing().totalEarned)
+                               incoming().availableCoins > existingIntOrZero('availableCoins') &&
+                               incoming().availableCoins <= existingIntOrZero('availableCoins') + 250 &&
+                               (incoming().availableCoins - existingIntOrZero('availableCoins')) == (incoming().totalEarned - existingIntOrZero('totalEarned'))
+                             ) ||
+                             (
+                               (!('userId' in existing()) || !('availableCoins' in existing()) || !('pendingCoins' in existing()) || !('totalEarned' in existing()) || !('totalRedeemed' in existing()) || !('createdAt' in existing())) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'availableCoins', 'pendingCoins', 'totalEarned', 'totalRedeemed', 'createdAt', 'updatedAt']) &&
+                               incoming().availableCoins == existingIntOrZero('availableCoins') &&
+                               incoming().pendingCoins == existingIntOrZero('pendingCoins') &&
+                               (incoming().totalEarned == existingIntOrZero('totalEarned') || (!('totalEarned' in existing()) && incoming().totalEarned == existingIntOrZero('availableCoins'))) &&
+                               incoming().totalRedeemed == existingIntOrZero('totalRedeemed')
                              ) ||
                              (
                                incoming().diff(existing()).affectedKeys().hasOnly(['pendingCoins', 'updatedAt']) &&
-                               incoming().pendingCoins > existing().pendingCoins &&
-                               incoming().pendingCoins <= existing().pendingCoins + 50000
+                               incoming().pendingCoins > existingIntOrZero('pendingCoins') &&
+                               incoming().pendingCoins <= existingIntOrZero('pendingCoins') + 50000
                              ) ||
                              (
                                incoming().diff(existing()).affectedKeys().hasOnly(['availableCoins', 'totalRedeemed', 'updatedAt']) &&
-                               incoming().availableCoins < existing().availableCoins &&
+                               incoming().availableCoins < existingIntOrZero('availableCoins') &&
                                incoming().availableCoins >= 0 &&
-                               (existing().availableCoins - incoming().availableCoins) == (incoming().totalRedeemed - existing().totalRedeemed)
+                               (existingIntOrZero('availableCoins') - incoming().availableCoins) == (incoming().totalRedeemed - existingIntOrZero('totalRedeemed'))
                              )
                            )
                          )
@@ -275,7 +291,11 @@ service cloud.firestore {
     }
 
     match /transactions/{txId} {
-      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(txId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && txId.matches('^.*_' + request.auth.uid + '(_.*)?$')) ||
+        (resource != null && existing().userId == request.auth.uid)
+      );
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(txId) &&
@@ -288,7 +308,7 @@ service cloud.firestore {
                          (
                            incoming().userId == request.auth.uid &&
                            (
-                             (incoming().type in ['daily_checkin', 'spin_wheel', 'scratch_card'] && incoming().status == 'completed' && incoming().coins > 0 && incoming().coins <= 250) ||
+                             (incoming().type in ['survey', 'daily_checkin', 'spin_wheel', 'scratch_card', 'game_reward'] && incoming().status == 'completed' && incoming().coins > 0 && incoming().coins <= 250) ||
                              (incoming().type in ['survey', 'withdrawal', 'referral'] && incoming().status == 'pending')
                            )
                          )
@@ -323,7 +343,11 @@ service cloud.firestore {
     }
 
     match /survey_completions/{completionId} {
-      allow get: if isValidId(completionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(completionId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && completionId.matches('^' + request.auth.uid + '_.*$')) ||
+        (resource != null && existing().userId == request.auth.uid)
+      );
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(completionId) &&
@@ -331,8 +355,14 @@ service cloud.firestore {
                        isValidSurveyCompletion(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        completionId == request.auth.uid + '_' + incoming().surveyId &&
-                       incoming().status == 'pending' &&
-                       exists(/databases/$(database)/documents/surveys/$(incoming().surveyId)) &&
+                       (
+                         incoming().status == 'pending' ||
+                         (incoming().status == 'completed' && incoming().rewardCoins <= 250 && incoming().answersSummary is string && incoming().answersSummary.size() >= 10)
+                       ) &&
+                       (
+                         exists(/databases/$(database)/documents/surveys/$(incoming().surveyId)) ||
+                         (incoming().demoSubmission == true && incoming().surveyId.matches('^demo_[a-zA-Z0-9_\\-]+$') && incoming().rewardCoins <= 5000)
+                       ) &&
                        incoming().keys().hasAll(['userId', 'surveyId', 'surveyTitle', 'providerName', 'rewardCoins', 'status', 'demoSubmission', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'surveyId', 'surveyTitle', 'providerName', 'rewardCoins', 'status', 'demoSubmission', 'verificationNote', 'answersSummary', 'createdAt', 'updatedAt']);
 
@@ -348,7 +378,7 @@ service cloud.firestore {
     }
 
     match /withdrawals/{withdrawalId} {
-      allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(withdrawalId) &&
@@ -356,7 +386,7 @@ service cloud.firestore {
                        isValidWithdrawal(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'pending' &&
-                       incoming().inrAmount >= 50 &&
+                       incoming().inrAmount >= 10 &&
                        incoming().coinsAmount >= 100 &&
                        incoming().keys().hasAll(['userId', 'userEmail', 'method', 'destination', 'coinsAmount', 'inrAmount', 'status', 'demoMode', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'userEmail', 'method', 'destination', 'coinsAmount', 'inrAmount', 'status', 'transactionRef', 'adminNote', 'demoMode', 'createdAt', 'updatedAt']) &&
@@ -374,7 +404,11 @@ service cloud.firestore {
     }
 
     match /referrals/{referralId} {
-      allow get: if isValidId(referralId) && isSignedIn() && (existing().referrerId == request.auth.uid || existing().referredUserId == request.auth.uid || isAdmin());
+      allow get: if isValidId(referralId) && isSignedIn() && (
+        isAdmin() ||
+        (resource == null && referralId.matches('^.*_' + request.auth.uid + '$')) ||
+        (resource != null && (existing().referrerId == request.auth.uid || existing().referredUserId == request.auth.uid))
+      );
       allow list: if isSignedIn() && (resource.data.referrerId == request.auth.uid || resource.data.referredUserId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(referralId) &&
@@ -413,7 +447,10 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || existing().userId == 'all' || isAdmin());
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        isAdmin() ||
+        (resource != null && (existing().userId == request.auth.uid || existing().userId == 'all'))
+      );
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.userId == 'all' || isAdmin());
 
       allow create: if isValidId(notificationId) &&
@@ -459,7 +496,8 @@ service cloud.firestore {
     match /admin_users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if isValidId(userId) && isAdmin() && isValidAdminUser(incoming());
+      allow create, update: if isValidId(userId) && isAdmin() && isValidAdminUser(incoming());
+      allow delete: if isValidId(userId) && isAdmin();
     }
   }
 }

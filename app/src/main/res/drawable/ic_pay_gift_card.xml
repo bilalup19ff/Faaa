@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#7028D9"
+        android:pathData="M12,2L36,2A10,10 0,0 1,46 12L46,36A10,10 0,0 1,36 46L12,46A10,10 0,0 1,2 36L2,12A10,10 0,0 1,12 2z" />
+    <!-- Gift box body -->
+    <path
+        android:fillColor="#FFC247"
+        android:pathData="M13,22L35,22L35,35A2,2 0,0 1,33 37L15,37A2,2 0,0 1,13 35L13,22z" />
+    <!-- Gift lid -->
+    <path
+        android:fillColor="#FFD573"
+        android:pathData="M11.5,17L36.5,17A1.5,1.5 0,0 1,38 18.5L38,21A1,1 0,0 1,37 22L11,22A1,1 0,0 1,10 21L10,18.5A1.5,1.5 0,0 1,11.5 17z" />
+    <!-- Vertical purple ribbon -->
+    <path
+        android:fillColor="#7028D9"
+        android:pathData="M22.2,17L25.8,17L25.8,37L22.2,37z" />
+    <!-- Bow loops -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFC247"
+        android:strokeWidth="2.4"
+        android:pathData="M24,17C20,17 17,14.5 18,12.2C19,10 22.8,12.5 24,17zM24,17C28,17 31,14.5 30,12.2C29,10 25.2,12.5 24,17z" />
+</vector>

@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#5F259F"
+        android:pathData="M12,2L36,2A10,10 0,0 1,46 12L46,36A10,10 0,0 1,36 46L12,46A10,10 0,0 1,2 36L2,12A10,10 0,0 1,12 2z" />
+    <!-- Inner subtle purple ring -->
+    <path
+        android:fillColor="#7E3AF2"
+        android:pathData="M24,10A14,14 0,1 1,23.9 10z" />
+    <!-- Crisp white Rupee symbol -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18,15L30,15L30,17.8L25.8,17.8C26.5,18.6 27,19.6 27.1,20.8L30,20.8L30,23.4L27.1,23.4C26.7,26.2 24.5,28 21.5,28.2L27.6,34.5L23.5,34.5L17.6,28.1L17.6,25.6L20.8,25.6C22.6,25.6 23.8,24.7 24.1,23.4L18,23.4L18,20.8L24.1,20.8C23.8,19.1 22.5,17.8 20.6,17.8L18,17.8L18,15z" />
+</vector>

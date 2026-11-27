@@ -4,11 +4,13 @@ import android.content.Context
 import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.model.AdminUserRecord
 import com.example.data.model.AppSettings
 import com.example.data.model.ReferralRecord
 import com.example.data.model.SurveyCompletion
 import com.example.data.model.SurveyItem
 import com.example.data.model.UserProfile
+import com.example.data.model.Wallet
 import com.example.data.model.WithdrawalRequest
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -79,6 +81,22 @@ class AdminRepository(
             }
             .catch { unwrapAndRethrow(it, OperationType.LIST, "referrals") }
 
+    fun observeAllWallets(): Flow<List<Wallet>> =
+        db.collection("wallets")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(Wallet::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { unwrapAndRethrow(it, OperationType.LIST, "wallets") }
+
+    fun observeAllAdminUsers(): Flow<List<AdminUserRecord>> =
+        db.collection("admin_users")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(AdminUserRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+            .catch { unwrapAndRethrow(it, OperationType.LIST, "admin_users") }
+
     suspend fun getTotalDistributedCoins(): Long {
         return try {
             val snap = db.collection("wallets").get().await()
@@ -93,7 +111,8 @@ class AdminRepository(
     suspend fun seedInitialCatalogIfEmpty(): Result<Int> {
         return try {
             val settingsRef = db.collection("app_settings").document("global")
-            if (!settingsRef.get().await().exists()) {
+            val existingSettingsSnap = settingsRef.get().await()
+            if (!existingSettingsSnap.exists()) {
                 val defaults = AppSettings()
                 settingsRef.set(
                     mapOf(
@@ -110,12 +129,22 @@ class AdminRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            } else if (existingSettingsSnap.getLong("dailyCheckInCoins") == 25L) {
+                settingsRef.update(
+                    mapOf(
+                        "dailyCheckInCoins" to 50L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
 
-            val existingSurveys = db.collection("surveys").limit(1).get().await()
+            val existingSurveys = db.collection("surveys").get().await()
+            val existingById = existingSurveys.documents.associateBy { it.id }
             var seededCount = 0
-            if (existingSurveys.isEmpty) {
-                DemoSurveyCatalog.demoSurveys.forEach { survey ->
+            DemoSurveyCatalog.demoSurveys.forEach { survey ->
+                val existingDoc = existingById[survey.id]
+                val existingCoins = existingDoc?.getLong("rewardCoins") ?: 0L
+                if (existingDoc == null) {
                     val payload = mapOf(
                         "title" to survey.title,
                         "description" to survey.description,
@@ -136,6 +165,14 @@ class AdminRepository(
                     ).filterValues { it != null }
                     db.collection("surveys").document(survey.id).set(payload).await()
                     seededCount++
+                } else if (existingCoins >= 120L && existingCoins != survey.rewardCoins) {
+                    db.collection("surveys").document(survey.id).update(
+                        mapOf(
+                            "rewardCoins" to survey.rewardCoins,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    seededCount++
                 }
             }
 
@@ -145,7 +182,7 @@ class AdminRepository(
                     mapOf(
                         "userId" to "all",
                         "title" to "Welcome to RewardPe!",
-                        "body" to "Complete verified surveys, claim daily bonuses, and redeem ₹50+ via UPI or Gift Cards.",
+                        "body" to "Complete verified & video surveys, play mini-games, and redeem ₹10 – ₹1,000 via UPI or Gift Cards.",
                         "category" to "announcement",
                         "read" to false,
                         "createdAt" to FieldValue.serverTimestamp(),
@@ -180,6 +217,146 @@ class AdminRepository(
         }
     }
 
+    suspend fun adjustUserCoins(
+        userId: String,
+        deltaCoins: Long,
+        reason: String,
+        coinsPerInr: Long
+    ): Result<Unit> {
+        if (deltaCoins == 0L) {
+            return Result.failure(IllegalArgumentException("Coin amount cannot be 0."))
+        }
+        if (deltaCoins !in -1_000_000L..1_000_000L) {
+            return Result.failure(IllegalArgumentException("Adjustment must be within ±1,000,000 coins."))
+        }
+        return try {
+            val cleanReason = reason.trim().ifBlank { "Manual admin wallet adjustment" }.take(300)
+            val txId = "adj_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            db.runTransaction { tx ->
+                val walletRef = db.collection("wallets").document(userId)
+                val walletSnap = tx.get(walletRef)
+                if (!walletSnap.exists()) {
+                    throw IllegalStateException("User wallet does not exist yet.")
+                }
+                val available = walletSnap.getLong("availableCoins") ?: 0L
+                val totalEarned = walletSnap.getLong("totalEarned") ?: 0L
+                val newAvailable = available + deltaCoins
+                if (newAvailable < 0L) {
+                    throw IllegalStateException("Cannot deduct ${-deltaCoins} coins (available: $available).")
+                }
+                val newTotalEarned = if (deltaCoins > 0L) totalEarned + deltaCoins else totalEarned
+
+                tx.update(
+                    walletRef,
+                    mapOf(
+                        "availableCoins" to newAvailable,
+                        "totalEarned" to newTotalEarned,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val inrEq = deltaCoins.toDouble() / coinsPerInr.coerceAtLeast(1L).toDouble()
+                tx.set(
+                    db.collection("transactions").document(txId),
+                    mapOf(
+                        "userId" to userId,
+                        "title" to if (deltaCoins > 0L) "Admin Coin Bonus" else "Admin Coin Deduction",
+                        "description" to cleanReason,
+                        "type" to "admin_adjustment",
+                        "status" to "completed",
+                        "coins" to deltaCoins,
+                        "inrEquivalent" to inrEq,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                tx.set(
+                    db.collection("notifications").document("notif_$txId"),
+                    mapOf(
+                        "userId" to userId,
+                        "title" to if (deltaCoins > 0L) "+$deltaCoins Bonus Coins Credited!" else "Wallet Adjusted ($deltaCoins Coins)",
+                        "body" to cleanReason,
+                        "category" to "coins",
+                        "read" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "wallets/$userId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setUserAdminRole(
+        user: UserProfile,
+        makeAdmin: Boolean,
+        role: String = "super_admin"
+    ): Result<Unit> {
+        if (!makeAdmin && user.email.equals("badmashjihabadmash@gmail.com", ignoreCase = true)) {
+            return Result.failure(IllegalStateException("Primary owner admin cannot be revoked."))
+        }
+        val safeRole = if (role == "moderator") "moderator" else "super_admin"
+        return try {
+            val ref = db.collection("admin_users").document(user.userId)
+            if (makeAdmin) {
+                val existing = ref.get().await()
+                if (existing.exists()) {
+                    ref.update(
+                        mapOf(
+                            "role" to safeRole,
+                            "active" to true,
+                            "email" to user.email.take(120),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    ref.set(
+                        mapOf(
+                            "userId" to user.userId,
+                            "email" to user.email.ifBlank { "admin@rewardpe.app" }.take(120),
+                            "role" to safeRole,
+                            "active" to true,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            } else {
+                ref.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "admin_users/${user.userId}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun verifyCloudHealth(): Result<String> {
+        return try {
+            val start = System.currentTimeMillis()
+            val settingsSnap = db.collection("app_settings").document("global").get().await()
+            val surveysCount = db.collection("surveys").get().await().size()
+            val usersCount = db.collection("users").get().await().size()
+            val latencyMs = System.currentTimeMillis() - start
+            Result.success(
+                "Cloud Firestore healthy (${latencyMs}ms) • Settings=${if (settingsSnap.exists()) "Synced" else "Default"} • Surveys=$surveysCount • Users=$usersCount"
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "app_settings/global")
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveSurvey(survey: SurveyItem): Result<Unit> {
         val docId = survey.id.ifBlank { "srv_${UUID.randomUUID().toString().replace("-", "").take(10)}" }
         return try {
@@ -191,7 +368,7 @@ class AdminRepository(
                     "description" to survey.description.trim().take(500),
                     "providerName" to survey.providerName.trim().take(60),
                     "providerType" to survey.providerType,
-                    "rewardCoins" to survey.rewardCoins.coerceIn(10L, 50000L),
+                    "rewardCoins" to survey.rewardCoins.coerceIn(5L, 50000L),
                     "estimatedMinutes" to survey.estimatedMinutes.coerceIn(1L, 120L),
                     "difficulty" to survey.difficulty,
                     "category" to survey.category.trim().take(40),
@@ -210,7 +387,7 @@ class AdminRepository(
                     "description" to survey.description.trim().take(500),
                     "providerName" to survey.providerName.trim().take(60),
                     "providerType" to survey.providerType,
-                    "rewardCoins" to survey.rewardCoins.coerceIn(10L, 50000L),
+                    "rewardCoins" to survey.rewardCoins.coerceIn(5L, 50000L),
                     "estimatedMinutes" to survey.estimatedMinutes.coerceIn(1L, 120L),
                     "rating" to survey.rating?.coerceIn(0.0, 5.0),
                     "difficulty" to survey.difficulty,
@@ -376,15 +553,23 @@ class AdminRepository(
                 val txDocRef = db.collection("transactions").document("tx_${withdrawal.id}")
                 val txDocSnap = if (newStatus == "completed" || newStatus == "rejected") tx.get(txDocRef) else null
 
+                val effectiveTxRef = when {
+                    transactionRef.isNotBlank() -> transactionRef.trim().take(120)
+                    newStatus == "completed" -> "RWP${System.currentTimeMillis().toString().takeLast(8)}"
+                    else -> ""
+                }
+
                 val updates = mutableMapOf<String, Any>(
                     "status" to newStatus,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (transactionRef.isNotBlank()) {
-                    updates["transactionRef"] = transactionRef.trim().take(120)
+                if (effectiveTxRef.isNotBlank()) {
+                    updates["transactionRef"] = effectiveTxRef
                 }
                 if (adminNote.isNotBlank()) {
                     updates["adminNote"] = adminNote.trim().take(300)
+                } else if (newStatus == "completed") {
+                    updates["adminNote"] = "Paid & verified via ${withdrawal.method}"
                 }
                 tx.update(wdRef, updates)
 
@@ -411,20 +596,21 @@ class AdminRepository(
                         },
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                    if (transactionRef.isNotBlank()) {
-                        txUpdates["referenceId"] = transactionRef.trim().take(120)
+                    if (effectiveTxRef.isNotBlank()) {
+                        txUpdates["referenceId"] = effectiveTxRef
                     }
                     tx.update(txDocRef, txUpdates)
                 }
 
-                val notifRef = db.collection("notifications").document("notif_wd_${withdrawal.id}_$newStatus")
+                val notifSuffix = UUID.randomUUID().toString().replace("-", "").take(6)
+                val notifRef = db.collection("notifications").document("notif_wd_${withdrawal.id}_${newStatus}_$notifSuffix")
                 tx.set(
                     notifRef,
                     mapOf(
                         "userId" to withdrawal.userId,
                         "title" to "Withdrawal ${newStatus.replaceFirstChar { it.uppercase() }}",
                         "body" to when (newStatus) {
-                            "completed" -> "₹${withdrawal.inrAmount.toInt()} via ${withdrawal.method} marked completed. Ref: ${transactionRef.ifBlank { "Verified" }}."
+                            "completed" -> "₹${withdrawal.inrAmount.toInt()} via ${withdrawal.method} paid! Ref: $effectiveTxRef."
                             "rejected" -> "₹${withdrawal.inrAmount.toInt()} request was rejected and ${withdrawal.coinsAmount} coins were refunded."
                             else -> "Your ₹${withdrawal.inrAmount.toInt()} withdrawal is now $newStatus."
                         },

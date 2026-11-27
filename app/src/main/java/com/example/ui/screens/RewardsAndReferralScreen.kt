@@ -46,6 +46,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,16 +65,26 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.AppSettings
 import com.example.data.model.ReferralRecord
 import com.example.data.model.UserProfile
+import com.example.data.repository.DemoSurveyCatalog
+import com.example.data.repository.MiniGameInfo
+import com.example.data.repository.PlayStoreGameInfo
 import com.example.ui.components.AnimatedGoldenCoin
+import com.example.ui.components.RewardPePromoBanner
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.RewardPeAccentGold
 import com.example.ui.theme.RewardPePrimary
@@ -91,10 +103,13 @@ fun RewardsAndReferralScreen(
     userProfile: UserProfile?,
     settings: AppSettings,
     referrals: List<ReferralRecord>,
+    playedGamesToday: Set<String>,
     isMutating: Boolean,
     onClaimCheckIn: () -> Unit,
     onClaimSpin: (Long) -> Unit,
     onClaimScratch: (Long) -> Unit,
+    onPlayGame: (MiniGameInfo) -> Unit,
+    onPlayStoreGame: (PlayStoreGameInfo) -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -102,6 +117,7 @@ fun RewardsAndReferralScreen(
     val checkedInToday = userProfile?.lastCheckInDate == todayKey
     val spunToday = userProfile?.lastSpinDate == todayKey
     val scratchedToday = userProfile?.lastScratchDate == todayKey
+    var selectedSection by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -113,42 +129,97 @@ fun RewardsAndReferralScreen(
         ) {
             item {
                 Text(
-                    text = "Daily Rewards & Referrals",
+                    text = "Play Games & Daily Rewards",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                RewardPePromoBanner(
+                    badgeText = "PLAY & WIN DAILY",
+                    title = settings.bannerTitle,
+                    subtitle = "Download & play Google Play Store games (15–35 Coins) + 3 instant mini-games!",
+                    ctaLabel = if (selectedSection == 0) "Open Spin & Daily" else "Play Games",
+                    onClick = { selectedSection = if (selectedSection == 0) 1 else 0 },
+                    gradientColors = listOf(Color(0xFF311068), RewardPeSecondary, Color(0xFFDB2777)),
+                    backgroundImageRes = R.drawable.img_play_games_banner,
+                    testTag = "rewards_promo_banner"
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                TabRow(selectedTabIndex = selectedSection) {
+                    Tab(
+                        selected = selectedSection == 0,
+                        onClick = { selectedSection = 0 },
+                        text = { Text("Play Games (${DemoSurveyCatalog.playStoreGames.size + DemoSurveyCatalog.miniGames.size})") }
+                    )
+                    Tab(
+                        selected = selectedSection == 1,
+                        onClick = { selectedSection = 1 },
+                        text = { Text("Daily & Spin") }
+                    )
+                }
             }
 
-            // 1. Daily Check-In Card
-            item {
-                DailyCheckInCard(
-                    streakDays = userProfile?.streakDays ?: 0L,
-                    dailyCoins = settings.dailyCheckInCoins,
-                    streakBonusCoins = settings.streakBonusCoins,
-                    claimedToday = checkedInToday,
-                    isBusy = isMutating,
-                    onClaim = onClaimCheckIn
-                )
-            }
+            if (selectedSection == 0) {
+                item {
+                    Text(
+                        text = "Google Play Store Games (15 – 35 Coins)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                items(DemoSurveyCatalog.playStoreGames, key = { "ps_${it.id}" }) { psGame ->
+                    PlayStoreGameCard(
+                        game = psGame,
+                        claimedToday = psGame.trackingKey in playedGamesToday,
+                        onPlayClick = { onPlayStoreGame(psGame) }
+                    )
+                }
+                item {
+                    Text(
+                        text = "Instant Arcade Mini-Games",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                items(DemoSurveyCatalog.miniGames, key = { it.id }) { game ->
+                    MiniGameCard(
+                        game = game,
+                        claimedToday = game.id in playedGamesToday,
+                        onPlayClick = { onPlayGame(game) }
+                    )
+                }
+            } else {
+                // 1. Daily Check-In Card
+                item {
+                    DailyCheckInCard(
+                        streakDays = userProfile?.streakDays ?: 0L,
+                        dailyCoins = settings.dailyCheckInCoins,
+                        streakBonusCoins = settings.streakBonusCoins,
+                        claimedToday = checkedInToday,
+                        isBusy = isMutating,
+                        onClaim = onClaimCheckIn
+                    )
+                }
 
-            // 2. Spin Wheel Card
-            item {
-                SpinWheelCard(
-                    maxCoins = settings.spinMaxCoins,
-                    alreadySpunToday = spunToday,
-                    isBusy = isMutating,
-                    onSpinWon = onClaimSpin
-                )
-            }
+                // 2. Spin Wheel Card
+                item {
+                    SpinWheelCard(
+                        maxCoins = settings.spinMaxCoins,
+                        alreadySpunToday = spunToday,
+                        isBusy = isMutating,
+                        onSpinWon = onClaimSpin
+                    )
+                }
 
-            // 3. Scratch Card
-            item {
-                ScratchCardSection(
-                    maxCoins = settings.scratchMaxCoins,
-                    alreadyScratchedToday = scratchedToday,
-                    isBusy = isMutating,
-                    onScratchRevealed = onClaimScratch
-                )
+                // 3. Scratch Card
+                item {
+                    ScratchCardSection(
+                        maxCoins = settings.scratchMaxCoins,
+                        alreadyScratchedToday = scratchedToday,
+                        isBusy = isMutating,
+                        onScratchRevealed = onClaimScratch
+                    )
+                }
             }
 
             // 4. Referral Program Card
@@ -163,7 +234,7 @@ fun RewardsAndReferralScreen(
                         onShowMessage("Referral code $code copied!")
                     },
                     onShareWhatsApp = { code ->
-                        val msg = "Join RewardPe and earn ₹50+ via UPI & Gift Cards! Use my referral code $code when setting up your profile: https://rewardpe.app/invite/$code"
+                        val msg = "Join RewardPe and earn ₹10 – ₹1,000 via UPI & Gift Cards! Use my referral code $code when setting up your profile: https://rewardpe.app/invite/$code"
                         val waIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             setPackage("com.whatsapp")
@@ -265,12 +336,12 @@ private fun DailyCheckInCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Daily Check-In",
+                            text = "Daily Bonus (+$dailyCoins Coins)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "$streakDays-day streak • Day 7 bonus: +$streakBonusCoins",
+                            text = "$streakDays-day streak • +$dailyCoins daily • Day 7: +$streakBonusCoins bonus",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -355,17 +426,29 @@ private fun SpinWheelCard(
     isBusy: Boolean,
     onSpinWon: (Long) -> Unit
 ) {
-    val segments = remember(maxCoins) {
-        val base = (maxCoins / 6L).coerceAtLeast(5L)
-        listOf(base, base * 2, base * 3, base * 4, base * 5, maxCoins.coerceAtLeast(10L))
+    val effectiveMax = maxCoins.coerceIn(10L, 250L)
+    val segments = remember(effectiveMax) {
+        listOf(
+            (effectiveMax * 0.15).toLong().coerceAtLeast(5L),
+            (effectiveMax * 0.30).toLong().coerceAtLeast(10L),
+            (effectiveMax * 0.50).toLong().coerceAtLeast(15L),
+            (effectiveMax * 0.65).toLong().coerceAtLeast(20L),
+            (effectiveMax * 0.80).toLong().coerceAtLeast(25L),
+            effectiveMax
+        ).distinct().let { list ->
+            if (list.size == 6) list
+            else List(6) { idx -> ((effectiveMax * (idx + 1)) / 6L).coerceAtLeast(5L) }
+        }
     }
     var targetAngle by remember { mutableFloatStateOf(0f) }
     var isSpinning by remember { mutableStateOf(false) }
+    var lastWonCoins by remember { mutableStateOf<Long?>(null) }
     val animatedAngle by animateFloatAsState(
         targetValue = targetAngle,
-        animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
         label = "wheelSpin"
     )
+    val textMeasurer = rememberTextMeasurer()
     val scope = rememberCoroutineScope()
 
     Card(
@@ -391,60 +474,180 @@ private fun SpinWheelCard(
                     Column {
                         Text("Lucky Spin Wheel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Win up to $maxCoins Coins daily",
+                            text = "Win up to $effectiveMax Coins daily",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+                AnimatedGoldenCoin(size = 26.dp)
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Box(
-                modifier = Modifier.size(170.dp),
+                modifier = Modifier.size(236.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(160.dp)) {
+                Canvas(modifier = Modifier.size(220.dp)) {
                     val sliceAngle = 360f / segments.size
-                    val colors = listOf(
+                    val sliceColors = listOf(
                         RewardPePrimary,
                         RewardPeAccentGold,
                         RewardPeSecondary,
-                        Color(0xFF8B5CF6),
-                        Color(0xFFF59E0B),
-                        Color(0xFF6D28D9)
+                        Color(0xFFFDE047),
+                        Color(0xFF5B21B6),
+                        Color(0xFFF59E0B)
                     )
-                    rotate(degrees = animatedAngle) {
-                        segments.forEachIndexed { idx, _ ->
+                    val lightSlices = setOf(1, 3, 5)
+                    val radius = size.minDimension / 2f
+
+                    // Outer golden ring
+                    drawCircle(
+                        color = RewardPeAccentGold,
+                        radius = radius,
+                        center = center
+                    )
+
+                    val wheelInset = 6.dp.toPx()
+                    val wheelSize = Size(size.width - wheelInset * 2f, size.height - wheelInset * 2f)
+                    val wheelTopLeft = Offset(wheelInset, wheelInset)
+
+                    rotate(degrees = animatedAngle, pivot = center) {
+                        segments.forEachIndexed { idx, coins ->
+                            val startAngle = idx * sliceAngle
+                            val midAngle = startAngle + sliceAngle / 2f
                             drawArc(
-                                color = colors[idx % colors.size],
-                                startAngle = idx * sliceAngle,
+                                color = sliceColors[idx % sliceColors.size],
+                                startAngle = startAngle,
                                 sweepAngle = sliceAngle,
                                 useCenter = true,
-                                size = Size(size.width, size.height)
+                                topLeft = wheelTopLeft,
+                                size = wheelSize
                             )
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.7f),
+                                startAngle = startAngle,
+                                sweepAngle = sliceAngle,
+                                useCenter = true,
+                                topLeft = wheelTopLeft,
+                                size = wheelSize,
+                                style = Stroke(width = 1.5.dp.toPx())
+                            )
+
+                            val isLight = idx in lightSlices
+                            val textColor = if (isLight) Color(0xFF17132E) else Color.White
+                            val badgeColor = if (isLight) Color(0xFF17132E).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.18f)
+
+                            rotate(degrees = midAngle + 90f, pivot = center) {
+                                // Small golden/contrast coin dot near outer edge
+                                val dotCenter = Offset(center.x, center.y - radius * 0.76f)
+                                drawCircle(
+                                    color = badgeColor,
+                                    radius = 16.dp.toPx(),
+                                    center = dotCenter
+                                )
+                                drawCircle(
+                                    color = if (isLight) Color(0xFFF59E0B) else RewardPeAccentGold,
+                                    radius = 5.dp.toPx(),
+                                    center = Offset(center.x, center.y - radius * 0.50f)
+                                )
+
+                                val valueResult = textMeasurer.measure(
+                                    text = "$coins",
+                                    style = TextStyle(
+                                        color = textColor,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                )
+                                drawText(
+                                    textLayoutResult = valueResult,
+                                    topLeft = Offset(
+                                        center.x - valueResult.size.width / 2f,
+                                        center.y - radius * 0.78f - valueResult.size.height / 2f
+                                    )
+                                )
+
+                                val unitResult = textMeasurer.measure(
+                                    text = "COINS",
+                                    style = TextStyle(
+                                        color = textColor.copy(alpha = 0.9f),
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                                drawText(
+                                    textLayoutResult = unitResult,
+                                    topLeft = Offset(
+                                        center.x - unitResult.size.width / 2f,
+                                        center.y - radius * 0.64f - unitResult.size.height / 2f
+                                    )
+                                )
+                            }
                         }
                     }
+
+                    // Center hub
                     drawCircle(
                         color = Color.White,
-                        radius = size.minDimension * 0.16f,
-                        center = Offset(size.width / 2f, size.height / 2f)
+                        radius = radius * 0.22f,
+                        center = center
+                    )
+                    drawCircle(
+                        color = RewardPePrimary,
+                        radius = radius * 0.22f,
+                        center = center,
+                        style = Stroke(width = 3.dp.toPx())
+                    )
+                    val hubText = textMeasurer.measure(
+                        text = "SPIN",
+                        style = TextStyle(
+                            color = RewardPePrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    )
+                    drawText(
+                        textLayoutResult = hubText,
+                        topLeft = Offset(
+                            center.x - hubText.size.width / 2f,
+                            center.y - hubText.size.height / 2f
+                        )
                     )
                 }
-                // Top pointer triangle
+
+                // Top pointer triangle (points straight down at 270 degrees on the wheel)
                 Canvas(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .size(20.dp)
+                        .size(26.dp)
                 ) {
                     val path = Path().apply {
                         moveTo(size.width / 2f, size.height)
-                        lineTo(0f, 0f)
-                        lineTo(size.width, 0f)
+                        lineTo(2.dp.toPx(), 2.dp.toPx())
+                        lineTo(size.width - 2.dp.toPx(), 2.dp.toPx())
                         close()
                     }
-                    drawPath(path, color = RewardPeAccentGold)
+                    drawPath(path, color = RewardPePrimaryDark)
+                    drawPath(path, color = RewardPeAccentGold, style = Stroke(width = 2.dp.toPx()))
+                }
+            }
+
+            if (lastWonCoins != null && !isSpinning) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = RewardPeAccentGold.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, RewardPeAccentGold)
+                ) {
+                    Text(
+                        text = "Stopped on +$lastWonCoins Coins!",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF92400E)
+                    )
                 }
             }
 
@@ -454,13 +657,21 @@ private fun SpinWheelCard(
                     if (!isSpinning && !alreadySpunToday) {
                         isSpinning = true
                         val chosenIdx = Random.nextInt(segments.size)
-                        val extraSpins = 360f * 4f
                         val slice = 360f / segments.size
-                        targetAngle += extraSpins + (chosenIdx * slice) + (slice / 2f)
+                        val sliceCenter = (chosenIdx * slice) + (slice / 2f)
+                        // Top pointer is at 270 degrees in Canvas coordinates
+                        val desiredMod = ((270f - sliceCenter) % 360f + 360f) % 360f
+                        val currentMod = ((targetAngle % 360f) + 360f) % 360f
+                        val deltaMod = ((desiredMod - currentMod) % 360f + 360f) % 360f
+                        val extraSpins = 360f * 5f
+                        targetAngle += extraSpins + deltaMod
+
+                        val wonAmount = segments[chosenIdx]
                         scope.launch {
-                            delay(2300L)
+                            delay(2500L)
                             isSpinning = false
-                            onSpinWon(segments[chosenIdx])
+                            lastWonCoins = wonAmount
+                            onSpinWon(wonAmount)
                         }
                     }
                 },
@@ -527,8 +738,8 @@ private fun ScratchCardSection(
                             Brush.linearGradient(listOf(RewardPePrimaryDark, RewardPePrimary))
                         }
                     )
-                    .clickable(enabled = !alreadyScratchedToday && !isBusy && revealedCoins == null) {
-                        val won = Random.nextLong(10L, maxCoins.coerceAtLeast(15L) + 1L)
+                    .clickable(enabled = !alreadyScratchedToday && !isBusy) {
+                        val won = revealedCoins ?: Random.nextLong(10L, maxCoins.coerceAtLeast(15L) + 1L)
                         revealedCoins = won
                         onScratchRevealed(won)
                     }
@@ -538,6 +749,13 @@ private fun ScratchCardSection(
                 if (alreadyScratchedToday) {
                     Text(
                         text = if (revealedCoins != null) "You won +$revealedCoins Coins!" else "Today's Scratch Card Claimed ✓",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF92400E)
+                    )
+                } else if (revealedCoins != null) {
+                    Text(
+                        text = "Tap to Claim +$revealedCoins Coins!",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF92400E)

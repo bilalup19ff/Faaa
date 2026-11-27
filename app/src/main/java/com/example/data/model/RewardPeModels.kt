@@ -154,14 +154,14 @@ data class RewardNotification(
 data class AppSettings(
     @DocumentId val id: String = "global",
     val coinsPerInr: Long = 100L, // 1000 Coins = ₹10
-    val minWithdrawalInr: Long = 50L,
-    val dailyCheckInCoins: Long = 25L,
+    val minWithdrawalInr: Long = 10L,
+    val dailyCheckInCoins: Long = 50L,
     val streakBonusCoins: Long = 50L,
     val spinMaxCoins: Long = 100L,
     val scratchMaxCoins: Long = 75L,
     val referralBonusCoins: Long = 250L,
     val bannerTitle: String = "Earn Rewards for Your Opinion",
-    val bannerSubtitle: String = "Complete verified surveys & redeem ₹50+ via UPI or Gift Cards",
+    val bannerSubtitle: String = "Complete verified surveys & redeem ₹10 – ₹1,000 via UPI or Gift Cards",
     val demoModeEnabled: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

@@ -48,6 +48,9 @@ class RewardPeViewModel(
     private val _isAdmin = MutableStateFlow(false)
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
+    private val _isBootstrapping = MutableStateFlow(true)
+    val isBootstrapping: StateFlow<Boolean> = _isBootstrapping.asStateFlow()
+
     private val _bootstrapError = MutableStateFlow<String?>(null)
     val bootstrapError: StateFlow<String?> = _bootstrapError.asStateFlow()
 
@@ -120,8 +123,18 @@ class RewardPeViewModel(
         selectedProviderFilter,
         completionsState
     ) { surveyUi, filter, query, providerFilter, completionsUi ->
-        val cloudSurveys = (surveyUi as? UiState.Success)?.data.orEmpty()
-        val baseList = cloudSurveys.ifEmpty { DemoSurveyCatalog.demoSurveys }
+        val demoById = DemoSurveyCatalog.demoSurveys.associateBy { it.id }
+        val cloudSurveys = (surveyUi as? UiState.Success)?.data.orEmpty().map { srv ->
+            val updatedDemo = demoById[srv.id]
+            if (updatedDemo != null && srv.rewardCoins >= 120L) {
+                srv.copy(rewardCoins = updatedDemo.rewardCoins)
+            } else {
+                srv
+            }
+        }
+        val baseList = cloudSurveys + DemoSurveyCatalog.demoSurveys.filter { demo ->
+            cloudSurveys.none { it.id == demo.id }
+        }
         val completedIds = (completionsUi as? UiState.Success)?.data
             ?.map { it.surveyId }
             ?.toSet()
@@ -158,13 +171,25 @@ class RewardPeViewModel(
     }
 
     fun bootstrapSession() {
-        val user = firebaseUser ?: return
+        val user = firebaseUser
+        if (user == null) {
+            _isBootstrapping.value = false
+            return
+        }
         viewModelScope.launch {
+            _isBootstrapping.value = true
             _bootstrapError.value = null
-            repository.ensureUserBootstrap(user).onFailure { err ->
+            repository.forceRefreshAuthToken()
+            var result = repository.ensureUserBootstrap(user)
+            if (result.isFailure) {
+                repository.forceRefreshAuthToken()
+                result = repository.ensureUserBootstrap(user)
+            }
+            result.onFailure { err ->
                 _bootstrapError.value = err.toFriendlyMessage("Could not initialize user profile")
             }
             _isAdmin.value = repository.checkIsAdmin(user)
+            _isBootstrapping.value = false
         }
     }
 
@@ -278,31 +303,60 @@ class RewardPeViewModel(
         }
     }
 
+    fun claimGameReward(
+        gameId: String,
+        gameTitle: String,
+        coinsWon: Long,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = repository.claimGameReward(
+                gameId = gameId,
+                gameTitle = gameTitle,
+                rewardCoins = coinsWon,
+                coinsPerInr = appSettings.value.coinsPerInr
+            )
+            _isMutating.value = false
+            result.onSuccess { coins ->
+                onDone()
+                _celebration.value = CelebrationEvent(
+                    title = "Game Reward Unlocked!",
+                    subtitle = "+$coins Coins earned from $gameTitle added to your Available Balance.",
+                    coins = coins
+                )
+            }.onFailure { err ->
+                _actionMessage.value = err.toFriendlyMessage("Could not claim game reward")
+            }
+        }
+    }
+
     fun submitSurvey(survey: SurveyItem, answersSummary: String, onDone: () -> Unit) {
         viewModelScope.launch {
             _isMutating.value = true
-            val cloudSurveys = (rawSurveysState.value as? UiState.Success)?.data.orEmpty()
-            val isBackedInCloud = cloudSurveys.any { it.id == survey.id }
-            if (!isBackedInCloud) {
-                _isMutating.value = false
-                onDone()
-                _actionMessage.value = "Demo Preview completed! Sign in as Admin to seed cloud surveys for pending verification."
-                return@launch
-            }
             val result = repository.submitSurveyCompletion(
                 survey = survey,
                 answersSummary = answersSummary,
                 coinsPerInr = appSettings.value.coinsPerInr
             )
             _isMutating.value = false
-            result.onSuccess {
+            result.onSuccess { (coins, isAutoVerified) ->
                 onDone()
-                _celebration.value = CelebrationEvent(
-                    title = "Survey Submitted for Verification",
-                    subtitle = "Your ${survey.rewardCoins} coins are now in Pending Coins until verified.",
-                    coins = survey.rewardCoins,
-                    showConfetti = true
-                )
+                _celebration.value = if (isAutoVerified) {
+                    CelebrationEvent(
+                        title = "Survey Verified & Credited!",
+                        subtitle = "+$coins Coins added straight to your Available Balance.",
+                        coins = coins,
+                        showConfetti = true
+                    )
+                } else {
+                    CelebrationEvent(
+                        title = "Submitted for Verification",
+                        subtitle = "+$coins Pending Coins added. Coins move to Available Balance after review.",
+                        coins = coins,
+                        showConfetti = false
+                    )
+                }
             }.onFailure { err ->
                 _actionMessage.value = err.toFriendlyMessage("Could not submit survey")
             }

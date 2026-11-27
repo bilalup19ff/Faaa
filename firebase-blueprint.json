@@ -71,7 +71,7 @@
         "description": { "type": "string" },
         "type": {
           "type": "string",
-          "enum": ["survey", "daily_checkin", "spin_wheel", "scratch_card", "referral", "withdrawal", "admin_adjustment"]
+          "enum": ["survey", "daily_checkin", "spin_wheel", "scratch_card", "game_reward", "referral", "withdrawal", "admin_adjustment"]
         },
         "status": {
           "type": "string",

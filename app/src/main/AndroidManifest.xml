@@ -5,6 +5,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <queries>
+        <package android:name="com.ludo.king" />
+        <package android:name="com.kiloo.subwaysurf" />
+        <package android:name="com.miniclip.eightballpool" />
+        <package android:name="com.king.candycrushsaga" />
+        <package android:name="com.dts.freefiremax" />
+        <package android:name="com.fingersoft.hillclimb" />
+        <package android:name="com.miniclip.carrom" />
+        <package android:name="com.imangi.templerun2" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
