@@ -80,6 +80,7 @@ import com.example.ui.theme.RewardPeTheme
 import com.example.ui.viewmodel.AdminViewModel
 import com.example.ui.viewmodel.RewardPeViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -124,27 +125,46 @@ private fun AppRoot(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
-
-    var showSplash by remember { mutableStateOf(true) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var autoSignInChecked by remember { mutableStateOf(false) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
+    var firebaseInitAttempt by remember { mutableIntStateOf(0) }
+    val isFirebaseReady = remember(context, firebaseInitAttempt) {
+        runCatching {
+            FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+        }.getOrDefault(false)
     }
 
-    LaunchedEffect(Unit) {
-        if (!autoSignInChecked) {
+    var showSplash by remember { mutableStateOf(true) }
+    var currentUser by remember(isFirebaseReady) {
+        mutableStateOf(
+            if (isFirebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
+    var autoSignInChecked by remember { mutableStateOf(false) }
+
+    DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) {
+            onDispose {}
+        } else {
+            val auth = runCatching { Firebase.auth }.getOrNull()
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            runCatching { auth?.addAuthStateListener(listener) }
+            onDispose { runCatching { auth?.removeAuthStateListener(listener) } }
+        }
+    }
+
+    LaunchedEffect(isFirebaseReady) {
+        if (isFirebaseReady && !autoSignInChecked && credentialManager != null) {
             autoSignInChecked = true
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = {
+                    currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                },
                 onUnauthenticated = {},
                 scope = scope
             )
@@ -154,25 +174,57 @@ private fun AppRoot(
     Column(modifier = Modifier.fillMaxSize()) {
         if (showSplash) {
             SplashScreen(onSplashFinished = { showSplash = false })
+        } else if (!isFirebaseReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Setup Required",
+                        style = androidx.compose.material3.MaterialTheme.typography.headlineSmall
+                    )
+                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 10.dp))
+                    Text(
+                        text = "Firebase configuration (app/google-services.json) was missing when this APK was built. Please include app/google-services.json in your GitHub repository or download the APK from AI Studio Settings -> Generate APK.",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                    )
+                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(top = 16.dp))
+                    androidx.compose.material3.Button(onClick = { firebaseInitAttempt++ }) {
+                        Text("Retry Initialization")
+                    }
+                }
+            }
         } else if (!onboardingCompleted && currentUser == null) {
             OnboardingScreen(onFinishOnboarding = onCompleteOnboarding)
         } else if (currentUser == null) {
             OfflineBanner(isOnline = isOnline)
-            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+            AuthScreen(onAuthSuccess = {
+                currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+            })
         } else {
-            val user = currentUser!!
-            key(user.uid) {
-                AuthenticatedRewardPeShell(
-                    firebaseUser = user,
-                    isOnline = isOnline,
-                    isDarkMode = isDarkMode,
-                    onToggleDarkMode = onToggleDarkMode,
-                    onSignOut = {
-                        signOutUser(credentialManager, scope) {
-                            currentUser = null
+            val user = currentUser
+            if (user != null) {
+                key(user.uid) {
+                    AuthenticatedRewardPeShell(
+                        firebaseUser = user,
+                        isOnline = isOnline,
+                        isDarkMode = isDarkMode,
+                        onToggleDarkMode = onToggleDarkMode,
+                        onSignOut = {
+                            if (credentialManager != null) {
+                                signOutUser(credentialManager, scope) {
+                                    currentUser = null
+                                }
+                            } else {
+                                runCatching { Firebase.auth.signOut() }
+                                currentUser = null
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }
