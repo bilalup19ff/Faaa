@@ -656,7 +656,7 @@ class RewardPeRepository(
         val completionId = "${uid}_${survey.id}"
         return try {
             ensureUserDocsReady()
-            val catalogMatch = DemoSurveyCatalog.demoSurveys.firstOrNull { it.id == survey.id }
+            val catalogMatch = DemoSurveyCatalog.findSurveyById(survey.id)
             val isBuiltInDemo = catalogMatch != null || (survey.demoSurvey && survey.id.startsWith("demo_"))
             val authoritativeCoins: Long = if (!isBuiltInDemo) {
                 val surveySnap = db.collection("surveys").document(survey.id).get().await()

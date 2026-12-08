@@ -582,19 +582,37 @@ fun HomeDashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (selectedProvider != null) "$selectedProvider Surveys" else "Top & Available Surveys",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (selectedProvider != null) "$selectedProvider Surveys" else "Top & Available Surveys",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = RewardPeSuccess.copy(alpha = 0.15f),
+                                    border = BorderStroke(1.dp, RewardPeSuccess.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "DAILY ON",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF047857)
+                                    )
+                                }
+                            }
                             TextButton(onClick = onOpenAllSurveys) {
                                 Text("See All")
                             }
                         }
                         RewardPePromoBanner(
-                            badgeText = "TOP SURVEYS • UP TO 110 COINS",
-                            title = "Top Paying Surveys Ready Now!",
-                            subtitle = "Complete verified tasks with colorful rewards & instant wallet credit",
+                            badgeText = "DAILY SURVEYS ON • 3 FRESH TODAY",
+                            title = "Daily & Top Surveys Ready Now!",
+                            subtitle = "3 Daily Surveys reset every day + top paying tasks with instant coins",
                             ctaLabel = "Open Survey Hub",
                             onClick = onOpenAllSurveys,
                             gradientColors = listOf(Color(0xFF4C1D95), RewardPePrimary, Color(0xFF0EA5E9)),
@@ -1182,6 +1200,7 @@ fun SurveyCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val isVideoSurvey = DemoSurveyCatalog.isVideoSurvey(survey)
+                    val isDailySurvey = DemoSurveyCatalog.isDailySurvey(survey)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1200,6 +1219,21 @@ fun SurveyCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        if (isDailySurvey) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = RewardPeSuccess.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, RewardPeSuccess.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "DAILY • ON",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF047857)
+                                )
+                            }
                         }
                         if (isVideoSurvey) {
                             Surface(
@@ -1225,7 +1259,7 @@ fun SurveyCard(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (!isDailySurvey) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = MaterialTheme.colorScheme.surfaceVariant
@@ -1239,7 +1273,7 @@ fun SurveyCard(
                                 )
                             }
                         }
-                        if (survey.matchScore != null) {
+                        if (!isDailySurvey && survey.matchScore != null) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = RewardPeSuccess.copy(alpha = 0.14f)

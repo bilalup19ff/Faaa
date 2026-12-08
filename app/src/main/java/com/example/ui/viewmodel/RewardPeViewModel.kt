@@ -123,18 +123,27 @@ class RewardPeViewModel(
         selectedProviderFilter,
         completionsState
     ) { surveyUi, filter, query, providerFilter, completionsUi ->
+        val dailyToday = DemoSurveyCatalog.dailySurveysForToday()
         val demoById = DemoSurveyCatalog.demoSurveys.associateBy { it.id }
-        val cloudSurveys = (surveyUi as? UiState.Success)?.data.orEmpty().map { srv ->
-            val updatedDemo = demoById[srv.id]
-            if (updatedDemo != null && srv.rewardCoins >= 120L) {
-                srv.copy(rewardCoins = updatedDemo.rewardCoins)
-            } else {
-                srv
+        val keptIds = DemoSurveyCatalog.keptCatalogIds
+        val cloudSurveys = (surveyUi as? UiState.Success)?.data.orEmpty()
+            .filter { srv ->
+                !(srv.id.startsWith("demo_") &&
+                    srv.demoSurvey &&
+                    srv.id !in keptIds &&
+                    !DemoSurveyCatalog.isDailySurvey(srv))
             }
-        }
-        val baseList = cloudSurveys + DemoSurveyCatalog.demoSurveys.filter { demo ->
-            cloudSurveys.none { it.id == demo.id }
-        }
+            .map { srv ->
+                val updatedDemo = demoById[srv.id]
+                if (updatedDemo != null && srv.rewardCoins >= 120L) {
+                    srv.copy(rewardCoins = updatedDemo.rewardCoins)
+                } else {
+                    srv
+                }
+            }
+        val baseList = dailyToday +
+            cloudSurveys.filter { srv -> dailyToday.none { it.id == srv.id } } +
+            DemoSurveyCatalog.demoSurveys.filter { demo -> cloudSurveys.none { it.id == demo.id } }
         val completedIds = (completionsUi as? UiState.Success)?.data
             ?.map { it.surveyId }
             ?.toSet()
@@ -152,7 +161,13 @@ class RewardPeViewModel(
         }
 
         when (filter) {
-            SurveyFilter.ALL -> searched.sortedBy { it.id in completedIds }
+            SurveyFilter.ALL -> searched.sortedWith(
+                compareBy<SurveyItem> { it.id in completedIds }
+                    .thenByDescending { DemoSurveyCatalog.isDailySurvey(it) }
+            )
+            SurveyFilter.DAILY -> searched
+                .filter { DemoSurveyCatalog.isDailySurvey(it) }
+                .sortedBy { it.id in completedIds }
             SurveyFilter.HIGHEST_REWARD -> searched.sortedByDescending { it.rewardCoins }
             SurveyFilter.QUICK -> searched.sortedBy { it.estimatedMinutes }
             SurveyFilter.RECOMMENDED -> searched.sortedWith(
@@ -163,7 +178,7 @@ class RewardPeViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = DemoSurveyCatalog.demoSurveys
+        initialValue = DemoSurveyCatalog.dailySurveysForToday() + DemoSurveyCatalog.demoSurveys
     )
 
     init {

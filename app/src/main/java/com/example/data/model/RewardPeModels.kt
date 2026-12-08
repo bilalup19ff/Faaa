@@ -196,6 +196,7 @@ data class DemoQuestion(
 
 enum class SurveyFilter(val label: String) {
     ALL("All Surveys"),
+    DAILY("Daily Surveys"),
     HIGHEST_REWARD("Highest Reward"),
     QUICK("Quick Surveys"),
     RECOMMENDED("Recommended")

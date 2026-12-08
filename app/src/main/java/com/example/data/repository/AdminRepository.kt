@@ -141,6 +141,21 @@ class AdminRepository(
             val existingSurveys = db.collection("surveys").get().await()
             val existingById = existingSurveys.documents.associateBy { it.id }
             var seededCount = 0
+            val keptIds = DemoSurveyCatalog.keptCatalogIds
+            existingSurveys.documents.forEach { doc ->
+                if (doc.id.startsWith("demo_") &&
+                    doc.getBoolean("demoSurvey") == true &&
+                    doc.id !in keptIds &&
+                    doc.getBoolean("active") == true
+                ) {
+                    db.collection("surveys").document(doc.id).update(
+                        mapOf(
+                            "active" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
             DemoSurveyCatalog.demoSurveys.forEach { survey ->
                 val existingDoc = existingById[survey.id]
                 val existingCoins = existingDoc?.getLong("rewardCoins") ?: 0L
@@ -165,9 +180,10 @@ class AdminRepository(
                     ).filterValues { it != null }
                     db.collection("surveys").document(survey.id).set(payload).await()
                     seededCount++
-                } else if (existingCoins >= 120L && existingCoins != survey.rewardCoins) {
+                } else if (existingDoc.getBoolean("active") != true || (existingCoins >= 120L && existingCoins != survey.rewardCoins)) {
                     db.collection("surveys").document(survey.id).update(
                         mapOf(
+                            "active" to true,
                             "rewardCoins" to survey.rewardCoins,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )

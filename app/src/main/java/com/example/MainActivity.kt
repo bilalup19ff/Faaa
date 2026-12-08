@@ -234,7 +234,7 @@ private fun AuthenticatedRewardPeShell(
     val activeSurvey = remember(activeSurveyId, filteredSurveys) {
         activeSurveyId?.let { id ->
             filteredSurveys.firstOrNull { it.id == id }
-                ?: DemoSurveyCatalog.demoSurveys.firstOrNull { it.id == id }
+                ?: DemoSurveyCatalog.findSurveyById(id)
         }
     }
     val activeGame = remember(activeGameId) {

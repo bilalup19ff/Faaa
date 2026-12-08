@@ -95,6 +95,7 @@ import com.example.ui.components.RewardPePromoBanner
 import com.example.ui.components.ShimmerLoadingCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.RewardPePrimary
+import com.example.ui.theme.RewardPeSuccess
 
 @Composable
 fun SurveysScreen(
@@ -130,7 +131,19 @@ fun SurveysScreen(
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    DemoModeBadge(text = "DEMO + CLOUD")
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = RewardPeSuccess.copy(alpha = 0.15f),
+                        border = BorderStroke(1.dp, RewardPeSuccess.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "DAILY SURVEYS ON",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF047857)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -199,11 +212,11 @@ fun SurveysScreen(
                         item {
                             val totalPool = surveys.sumOf { it.rewardCoins }
                             RewardPePromoBanner(
-                                badgeText = "TOP SURVEYS • ${surveys.size} LIVE • $totalPool COINS",
+                                badgeText = "DAILY + TOP SURVEYS • ${surveys.size} LIVE • $totalPool COINS",
                                 title = bannerTitle,
                                 subtitle = bannerSubtitle,
-                                ctaLabel = "Top Paying Tasks",
-                                onClick = { onFilterChange(SurveyFilter.HIGHEST_REWARD) },
+                                ctaLabel = "Daily Surveys",
+                                onClick = { onFilterChange(SurveyFilter.DAILY) },
                                 gradientColors = listOf(Color(0xFF4C1D95), RewardPePrimary, Color(0xFF0EA5E9)),
                                 backgroundImageRes = R.drawable.img_top_surveys_banner,
                                 testTag = "surveys_promo_banner"
