@@ -51,6 +51,7 @@ import com.example.data.preferences.ThemePreferences
 import com.example.data.repository.AdminRepository
 import com.example.data.repository.DemoSurveyCatalog
 import com.example.data.repository.MiniGameInfo
+import com.example.data.repository.MissionDestination
 import com.example.data.repository.PlayStoreGameInfo
 import com.example.data.repository.RewardPeRepository
 import com.example.ui.components.ConfettiCelebrationDialog
@@ -223,6 +224,7 @@ private fun AuthenticatedRewardPeShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
+    var rewardsInitialSection by remember { mutableIntStateOf(0) }
     var showNotifications by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
     var adminInitialTab by remember { mutableIntStateOf(0) }
@@ -270,11 +272,72 @@ private fun AuthenticatedRewardPeShell(
     val notifications = (notificationsState as? UiState.Success)?.data.orEmpty()
     val unreadNotifCount = notifications.count { !it.read && it.userId != "all" }
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val todayUnderscoreKey = remember { SimpleDateFormat("yyyy_MM_dd", Locale.US).format(Date()) }
     val playedGamesToday = remember(transactions, todayKey) {
         transactions
             .filter { it.type == "game_reward" && (it.referenceId ?: "").endsWith("_$todayKey") }
             .mapNotNull { it.referenceId?.removeSuffix("_$todayKey") }
             .toSet()
+    }
+    val claimedMissionsToday = remember(transactions, todayKey) {
+        transactions
+            .filter {
+                val ref = it.referenceId ?: ""
+                ref.startsWith("mission_") && ref.endsWith("_$todayKey")
+            }
+            .mapNotNull {
+                it.referenceId
+                    ?.removePrefix("mission_")
+                    ?.removeSuffix("_$todayKey")
+            }
+            .toSet()
+    }
+    val surveysCompletedToday = remember(completions, todayKey, todayUnderscoreKey) {
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        completions.count { comp ->
+            val createdDay = comp.createdAt?.toDate()?.let { formatter.format(it) }
+            createdDay == todayKey || comp.surveyId.endsWith("_$todayUnderscoreKey")
+        }
+    }
+    val missionProgressMap = remember(userProfile, surveysCompletedToday, playedGamesToday, todayKey) {
+        val checkedIn = if (userProfile?.lastCheckInDate == todayKey) 1 else 0
+        val spun = if (userProfile?.lastSpinDate == todayKey) 1 else 0
+        val scratched = if (userProfile?.lastScratchDate == todayKey) 1 else 0
+        val miniPlayed = playedGamesToday.count { !it.startsWith("play_") }
+        val playStorePlayed = playedGamesToday.count { it.startsWith("play_") }
+        val totalActions = checkedIn + spun + scratched + surveysCompletedToday + playedGamesToday.size
+        mapOf(
+            "mission_checkin" to checkedIn,
+            "mission_spin" to spun,
+            "mission_scratch" to scratched,
+            "mission_survey_1" to surveysCompletedToday,
+            "mission_survey_2" to surveysCompletedToday,
+            "mission_survey_3" to surveysCompletedToday,
+            "mission_minigame" to miniPlayed,
+            "mission_playstore" to playStorePlayed,
+            "mission_games_2" to playedGamesToday.size,
+            "mission_milestone" to totalActions
+        )
+    }
+    val navigateForMission: (MissionDestination) -> Unit = { dest ->
+        when (dest) {
+            MissionDestination.DAILY_BONUS -> {
+                rewardsInitialSection = 2
+                currentTab = MainTab.REWARDS
+            }
+            MissionDestination.SPIN_SCRATCH -> {
+                rewardsInitialSection = 2
+                currentTab = MainTab.REWARDS
+            }
+            MissionDestination.SURVEYS -> {
+                currentTab = MainTab.SURVEYS
+            }
+            MissionDestination.MINI_GAMES,
+            MissionDestination.PLAY_STORE_GAMES -> {
+                rewardsInitialSection = 0
+                currentTab = MainTab.REWARDS
+            }
+        }
     }
 
     if (profileState is UiState.Loading || (userProfile == null && isBootstrapping)) {
@@ -440,6 +503,8 @@ private fun AuthenticatedRewardPeShell(
                                 surveys = filteredSurveys,
                                 completions = completions,
                                 playedGamesToday = playedGamesToday,
+                                claimedMissionsToday = claimedMissionsToday,
+                                missionProgressMap = missionProgressMap,
                                 unreadNotificationCount = unreadNotifCount,
                                 isAdmin = isAdmin,
                                 selectedFilter = surveyFilter,
@@ -463,7 +528,16 @@ private fun AuthenticatedRewardPeShell(
                                     activePlayStoreGameId = it.id
                                 },
                                 onClaimDailyCheckIn = { viewModel.claimDailyCheckIn() },
-                                onOpenGames = { currentTab = MainTab.REWARDS },
+                                onClaimMission = { mission -> viewModel.claimDailyMission(mission) },
+                                onNavigateForMission = navigateForMission,
+                                onOpenMissions = {
+                                    rewardsInitialSection = 1
+                                    currentTab = MainTab.REWARDS
+                                },
+                                onOpenGames = {
+                                    rewardsInitialSection = 0
+                                    currentTab = MainTab.REWARDS
+                                },
                                 onOpenAdminPanel = {
                                     adminInitialTab = 0
                                     showAdminDashboard = true
@@ -496,6 +570,9 @@ private fun AuthenticatedRewardPeShell(
                                 settings = appSettings,
                                 referrals = referrals,
                                 playedGamesToday = playedGamesToday,
+                                claimedMissionsToday = claimedMissionsToday,
+                                missionProgressMap = missionProgressMap,
+                                initialSection = rewardsInitialSection,
                                 isMutating = isMutating,
                                 onClaimCheckIn = { viewModel.claimDailyCheckIn() },
                                 onClaimSpin = { coins -> viewModel.claimSpinWheel(coins) },
@@ -508,6 +585,8 @@ private fun AuthenticatedRewardPeShell(
                                     dialogErrorMessage = null
                                     activePlayStoreGameId = it.id
                                 },
+                                onClaimMission = { mission -> viewModel.claimDailyMission(mission) },
+                                onNavigateForMission = navigateForMission,
                                 onShowMessage = { msg ->
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                 }

@@ -346,6 +346,26 @@ class RewardPeViewModel(
         }
     }
 
+    fun claimDailyMission(mission: com.example.data.repository.DailyMissionInfo) {
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = repository.claimDailyMissionReward(
+                missionId = mission.id,
+                coinsPerInr = appSettings.value.coinsPerInr
+            )
+            _isMutating.value = false
+            result.onSuccess { coins ->
+                _celebration.value = CelebrationEvent(
+                    title = "Daily Mission Completed!",
+                    subtitle = "+$coins Bonus Coins added for '${mission.title}'.",
+                    coins = coins
+                )
+            }.onFailure { err ->
+                _actionMessage.value = err.toFriendlyMessage("Could not claim mission reward")
+            }
+        }
+    }
+
     fun submitSurvey(survey: SurveyItem, answersSummary: String, onDone: () -> Unit) {
         viewModelScope.launch {
             _isMutating.value = true

@@ -29,7 +29,118 @@ data class PlayStoreGameInfo(
     val trackingKey: String get() = "play_$id"
 }
 
+enum class MissionDestination {
+    DAILY_BONUS,
+    SPIN_SCRATCH,
+    SURVEYS,
+    MINI_GAMES,
+    PLAY_STORE_GAMES
+}
+
+data class DailyMissionInfo(
+    val id: String,
+    val title: String,
+    val description: String,
+    val rewardCoins: Long,
+    val targetCount: Int,
+    val accentHex: Long,
+    val destination: MissionDestination
+)
+
 object DemoSurveyCatalog {
+    val dailyMissions: List<DailyMissionInfo> = listOf(
+        DailyMissionInfo(
+            id = "mission_checkin",
+            title = "Daily Bonus Check-In",
+            description = "Claim your +50 Coins Daily Bonus check-in today",
+            rewardCoins = 15L,
+            targetCount = 1,
+            accentHex = 0xFF7028D9,
+            destination = MissionDestination.DAILY_BONUS
+        ),
+        DailyMissionInfo(
+            id = "mission_spin",
+            title = "Lucky Spin Explorer",
+            description = "Spin the Lucky Spin Wheel 1 time today",
+            rewardCoins = 15L,
+            targetCount = 1,
+            accentHex = 0xFF9333EA,
+            destination = MissionDestination.SPIN_SCRATCH
+        ),
+        DailyMissionInfo(
+            id = "mission_scratch",
+            title = "Scratch Card Hunter",
+            description = "Scratch today's Daily Scratch Card to reveal coins",
+            rewardCoins = 15L,
+            targetCount = 1,
+            accentHex = 0xFFF59E0B,
+            destination = MissionDestination.SPIN_SCRATCH
+        ),
+        DailyMissionInfo(
+            id = "mission_survey_1",
+            title = "First Opinion Task",
+            description = "Complete 1 survey or daily poll today",
+            rewardCoins = 25L,
+            targetCount = 1,
+            accentHex = 0xFF0EA5E9,
+            destination = MissionDestination.SURVEYS
+        ),
+        DailyMissionInfo(
+            id = "mission_survey_2",
+            title = "Survey Streak Pro",
+            description = "Complete 2 surveys today for extra bonus coins",
+            rewardCoins = 40L,
+            targetCount = 2,
+            accentHex = 0xFF059669,
+            destination = MissionDestination.SURVEYS
+        ),
+        DailyMissionInfo(
+            id = "mission_survey_3",
+            title = "Top Researcher Goal",
+            description = "Complete 3 surveys in a single day",
+            rewardCoins = 60L,
+            targetCount = 3,
+            accentHex = 0xFFDB2777,
+            destination = MissionDestination.SURVEYS
+        ),
+        DailyMissionInfo(
+            id = "mission_minigame",
+            title = "Arcade Mini-Gamer",
+            description = "Play 1 instant arcade mini-game today",
+            rewardCoins = 20L,
+            targetCount = 1,
+            accentHex = 0xFF6366F1,
+            destination = MissionDestination.MINI_GAMES
+        ),
+        DailyMissionInfo(
+            id = "mission_playstore",
+            title = "Play Store Gamer",
+            description = "Install & play 1 Google Play Store game today",
+            rewardCoins = 30L,
+            targetCount = 1,
+            accentHex = 0xFF10B981,
+            destination = MissionDestination.PLAY_STORE_GAMES
+        ),
+        DailyMissionInfo(
+            id = "mission_games_2",
+            title = "Gaming Champion",
+            description = "Claim rewards from any 2 games today",
+            rewardCoins = 45L,
+            targetCount = 2,
+            accentHex = 0xFFF97316,
+            destination = MissionDestination.MINI_GAMES
+        ),
+        DailyMissionInfo(
+            id = "mission_milestone",
+            title = "Daily Master Legend",
+            description = "Complete 5 total earning tasks (surveys, games or bonuses) today",
+            rewardCoins = 75L,
+            targetCount = 5,
+            accentHex = 0xFF7C3AED,
+            destination = MissionDestination.SURVEYS
+        )
+    )
+
     val playStoreGames: List<PlayStoreGameInfo> = listOf(
         PlayStoreGameInfo(
             id = "ludo_king",

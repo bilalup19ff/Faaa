@@ -897,6 +897,96 @@ class RewardPeRepository(
         }
     }
 
+    suspend fun claimDailyMissionReward(
+        missionId: String,
+        coinsPerInr: Long
+    ): Result<Long> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val mission = DemoSurveyCatalog.dailyMissions.firstOrNull { it.id == missionId }
+            ?: return Result.failure(IllegalArgumentException("Unknown daily mission."))
+        val today = todayDateKey()
+        val boundedCoins = mission.rewardCoins.coerceIn(5L, 250L)
+        val txId = "mission_${mission.id}_${uid}_$today".take(128)
+        return try {
+            ensureUserDocsReady()
+            withPermissionRetry {
+                db.runTransaction { tx ->
+                    val userRef = db.collection("users").document(uid)
+                    val walletRef = db.collection("wallets").document(uid)
+                    val txRef = db.collection("transactions").document(txId)
+
+                    val userSnap = tx.get(userRef)
+                    val walletSnap = tx.get(walletRef)
+                    val txSnap = tx.get(txRef)
+
+                    if (txSnap.exists()) {
+                        throw IllegalStateException("Today's reward for '${mission.title}' is already claimed!")
+                    }
+                    if (!userSnap.exists() || !walletSnap.exists()) {
+                        throw IllegalStateException("Initializing your wallet. Please try again.")
+                    }
+
+                    val available = walletSnap.getLong("availableCoins") ?: 0L
+                    val totalEarned = walletSnap.getLong("totalEarned") ?: 0L
+                    val currentXp = userSnap.getLong("xpPoints") ?: 0L
+
+                    tx.update(
+                        userRef,
+                        mapOf(
+                            "xpPoints" to (currentXp + 20L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    tx.update(
+                        walletRef,
+                        mapOf(
+                            "availableCoins" to (available + boundedCoins),
+                            "totalEarned" to (totalEarned + boundedCoins),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+
+                    val inrEq = boundedCoins.toDouble() / coinsPerInr.coerceAtLeast(1L)
+                    tx.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "Mission: ${mission.title}".take(120),
+                            "description" to "Daily Mission completed (${mission.description})".take(300),
+                            "type" to "daily_checkin",
+                            "status" to "completed",
+                            "coins" to boundedCoins,
+                            "inrEquivalent" to inrEq,
+                            "referenceId" to "mission_${mission.id}_$today".take(128),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+
+                    val notifRef = db.collection("notifications").document("notif_$txId".take(128))
+                    tx.set(
+                        notifRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "Daily Mission Reward: +$boundedCoins Coins!".take(120),
+                            "body" to "You completed '${mission.title}' and earned +$boundedCoins Bonus Coins.".take(400),
+                            "category" to "daily",
+                            "read" to false,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }.await()
+            }
+            Result.success(boundedCoins)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "transactions/$txId")
+            Result.failure(e)
+        }
+    }
+
     suspend fun requestWithdrawal(
         method: WithdrawalMethod,
         destination: String,

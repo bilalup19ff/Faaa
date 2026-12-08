@@ -76,12 +76,17 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.R
 import com.example.data.model.AppSettings
 import com.example.data.model.ReferralRecord
 import com.example.data.model.UserProfile
+import com.example.data.repository.DailyMissionInfo
 import com.example.data.repository.DemoSurveyCatalog
 import com.example.data.repository.MiniGameInfo
+import com.example.data.repository.MissionDestination
 import com.example.data.repository.PlayStoreGameInfo
 import com.example.ui.components.AnimatedGoldenCoin
 import com.example.ui.components.RewardPePromoBanner
@@ -104,12 +109,17 @@ fun RewardsAndReferralScreen(
     settings: AppSettings,
     referrals: List<ReferralRecord>,
     playedGamesToday: Set<String>,
+    claimedMissionsToday: Set<String> = emptySet(),
+    missionProgressMap: Map<String, Int> = emptyMap(),
+    initialSection: Int = 0,
     isMutating: Boolean,
     onClaimCheckIn: () -> Unit,
     onClaimSpin: (Long) -> Unit,
     onClaimScratch: (Long) -> Unit,
     onPlayGame: (MiniGameInfo) -> Unit,
     onPlayStoreGame: (PlayStoreGameInfo) -> Unit = {},
+    onClaimMission: (DailyMissionInfo) -> Unit = {},
+    onNavigateForMission: (MissionDestination) -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -117,7 +127,8 @@ fun RewardsAndReferralScreen(
     val checkedInToday = userProfile?.lastCheckInDate == todayKey
     val spunToday = userProfile?.lastSpinDate == todayKey
     val scratchedToday = userProfile?.lastScratchDate == todayKey
-    var selectedSection by remember { mutableIntStateOf(0) }
+    var selectedSection by remember(initialSection) { mutableIntStateOf(initialSection) }
+    val claimedMissionsCount = DemoSurveyCatalog.dailyMissions.count { it.id in claimedMissionsToday }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -129,17 +140,21 @@ fun RewardsAndReferralScreen(
         ) {
             item {
                 Text(
-                    text = "Play Games & Daily Rewards",
+                    text = "Play Games, Missions & Rewards",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 RewardPePromoBanner(
-                    badgeText = "PLAY & WIN DAILY",
-                    title = settings.bannerTitle,
-                    subtitle = "Download & play Google Play Store games (15–35 Coins) + 3 instant mini-games!",
-                    ctaLabel = if (selectedSection == 0) "Open Spin & Daily" else "Play Games",
-                    onClick = { selectedSection = if (selectedSection == 0) 1 else 0 },
+                    badgeText = "10 DAILY MISSIONS + PLAY & WIN",
+                    title = if (selectedSection == 1) "Complete 10 Daily Missions Today!" else settings.bannerTitle,
+                    subtitle = if (selectedSection == 1) {
+                        "Finish daily tasks & earn up to +${DemoSurveyCatalog.dailyMissions.sumOf { it.rewardCoins }} extra bonus coins every day!"
+                    } else {
+                        "Play Google Play games, mini-games & finish 10 Daily Missions for extra coins!"
+                    },
+                    ctaLabel = if (selectedSection == 1) "Daily & Spin" else "Open 10 Missions",
+                    onClick = { selectedSection = if (selectedSection == 1) 2 else 1 },
                     gradientColors = listOf(Color(0xFF311068), RewardPeSecondary, Color(0xFFDB2777)),
                     backgroundImageRes = R.drawable.img_play_games_banner,
                     testTag = "rewards_promo_banner"
@@ -149,11 +164,16 @@ fun RewardsAndReferralScreen(
                     Tab(
                         selected = selectedSection == 0,
                         onClick = { selectedSection = 0 },
-                        text = { Text("Play Games (${DemoSurveyCatalog.playStoreGames.size + DemoSurveyCatalog.miniGames.size})") }
+                        text = { Text("Games (${DemoSurveyCatalog.playStoreGames.size + DemoSurveyCatalog.miniGames.size})") }
                     )
                     Tab(
                         selected = selectedSection == 1,
                         onClick = { selectedSection = 1 },
+                        text = { Text("Missions ($claimedMissionsCount/10)") }
+                    )
+                    Tab(
+                        selected = selectedSection == 2,
+                        onClick = { selectedSection = 2 },
                         text = { Text("Daily & Spin") }
                     )
                 }
@@ -187,6 +207,215 @@ fun RewardsAndReferralScreen(
                         claimedToday = game.id in playedGamesToday,
                         onPlayClick = { onPlayGame(game) }
                     )
+                }
+            } else if (selectedSection == 1) {
+                item {
+                    val totalPool = DemoSurveyCatalog.dailyMissions.sumOf { it.rewardCoins }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.2.dp, RewardPePrimary.copy(alpha = 0.4f)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(RewardPePrimary.copy(alpha = 0.1f), RewardPeSecondary.copy(alpha = 0.08f))
+                                    )
+                                )
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Today's 10 Daily Missions",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = RewardPeAccentGold.copy(alpha = 0.25f)
+                                ) {
+                                    Text(
+                                        text = "$claimedMissionsCount / 10 • +$totalPool Coins",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF92400E)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LinearProgressIndicator(
+                                progress = { (claimedMissionsCount.toFloat() / 10f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(9.dp)
+                                    .clip(RoundedCornerShape(50)),
+                                color = RewardPePrimary,
+                                trackColor = RewardPePrimary.copy(alpha = 0.16f),
+                                strokeCap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+                items(DemoSurveyCatalog.dailyMissions.withIndex().toList(), key = { it.value.id }) { (idx, mission) ->
+                    val progressCount = (missionProgressMap[mission.id] ?: 0).coerceAtMost(mission.targetCount)
+                    val isClaimed = mission.id in claimedMissionsToday
+                    val isReady = !isClaimed && progressCount >= mission.targetCount
+                    val accent = Color(mission.accentHex)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mission_full_card_${mission.id}"),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(
+                            width = if (isReady) 1.8.dp else 1.2.dp,
+                            color = when {
+                                isClaimed -> RewardPeSuccess.copy(alpha = 0.45f)
+                                isReady -> RewardPeSuccess
+                                else -> accent.copy(alpha = 0.42f)
+                            }
+                        ),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.background(
+                                Brush.horizontalGradient(
+                                    listOf(accent.copy(alpha = 0.1f), Color.Transparent)
+                                )
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .background(Brush.horizontalGradient(listOf(accent, RewardPeSecondary)))
+                            )
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = accent
+                                        ) {
+                                            Text(
+                                                text = "#${idx + 1}",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                        }
+                                        Column {
+                                            Text(
+                                                text = mission.title,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = mission.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = RewardPeAccentGold.copy(alpha = 0.25f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            AnimatedGoldenCoin(size = 16.dp, animateSpin = false)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "+${mission.rewardCoins}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF92400E)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    LinearProgressIndicator(
+                                        progress = { (progressCount.toFloat() / mission.targetCount.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(50)),
+                                        color = if (isClaimed || isReady) RewardPeSuccess else accent,
+                                        trackColor = accent.copy(alpha = 0.16f),
+                                        strokeCap = StrokeCap.Round
+                                    )
+                                    Text(
+                                        text = "$progressCount / ${mission.targetCount}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isClaimed || isReady) Color(0xFF047857) else accent
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = {
+                                        if (isReady) onClaimMission(mission)
+                                        else if (!isClaimed) {
+                                            when (mission.destination) {
+                                                MissionDestination.SPIN_SCRATCH -> selectedSection = 2
+                                                MissionDestination.MINI_GAMES,
+                                                MissionDestination.PLAY_STORE_GAMES -> selectedSection = 0
+                                                else -> onNavigateForMission(mission.destination)
+                                            }
+                                        }
+                                    },
+                                    enabled = !isClaimed && !(isReady && isMutating),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = when {
+                                            isClaimed -> RewardPeSuccess
+                                            isReady -> RewardPeSuccess
+                                            else -> accent
+                                        }
+                                    )
+                                ) {
+                                    Text(
+                                        text = when {
+                                            isClaimed -> "Claimed Today ✓"
+                                            isReady -> "Claim +${mission.rewardCoins} Bonus Coins"
+                                            else -> "Complete Task Now"
+                                        },
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 // 1. Daily Check-In Card
